@@ -68,32 +68,6 @@ final class KXSFContentParserTests: XCTestCase {
         )
     }
 
-    func test_parses_the_latest_official_youtube_uploads() throws {
-        let feed = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
-          <entry>
-            <yt:videoId>abc123def45</yt:videoId>
-            <title>KXSF Live at The Chapel</title>
-            <published>2026-08-26T18:30:00+00:00</published>
-            <media:group xmlns:media="http://search.yahoo.com/mrss/"><media:thumbnail url="https://i.ytimg.com/vi/abc123def45/hqdefault.jpg" /></media:group>
-          </entry>
-        </feed>
-        """
-
-        let upload = try XCTUnwrap(KXSFYouTubeFeedParser.uploads(in: feed).first)
-        XCTAssertEqual(upload.title, "KXSF Live at The Chapel")
-        XCTAssertEqual(upload.videoID, "abc123def45")
-        XCTAssertEqual(upload.thumbnailURL?.absoluteString, "https://i.ytimg.com/vi/abc123def45/hqdefault.jpg")
-        XCTAssertEqual(upload.watchURL.absoluteString, "https://www.youtube.com/watch?v=abc123def45")
-    }
-
-    func test_skips_youtube_entries_without_a_video_id() {
-        let feed = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>Broken</title></entry></feed>"
-
-        XCTAssertTrue(KXSFYouTubeFeedParser.uploads(in: feed).isEmpty)
-    }
-
     func test_parses_hex_escaped_mobile_youtube_compact_renderer() throws {
         let page = #"""
         <script>var ytInitialData = '\x7b\x22compactVideoRenderer\x22:\x7b\x22videoId\x22:\x22dZAC4-xTj3U\x22,\x22title\x22:\x7b\x22runs\x22:\x5b\x7b\x22text\x22:\x22Amy Obenski on KXSF, June 28th, 2026\x22\x7d\x5d\x7d\x7d\x7d';</script>
@@ -144,5 +118,6 @@ final class KXSFContentParserTests: XCTestCase {
         XCTAssertEqual(upload.videoID, "dZAC4-xTj3U")
         XCTAssertEqual(upload.title, "Amy Obenski on KXSF, June 28th, 2026")
         XCTAssertEqual(upload.thumbnailURL?.absoluteString, "https://i.ytimg.com/vi/dZAC4-xTj3U/hqdefault.jpg")
+        XCTAssertEqual(upload.watchURL.absoluteString, "https://www.youtube.com/watch?v=dZAC4-xTj3U")
     }
 }

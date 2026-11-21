@@ -13,17 +13,25 @@ actor KXSFLiveActivityManager {
     private let logger = Logger(subsystem: "com.KXSF.fm", category: "LiveActivity")
     private var desiredState: DesiredState?
     private var worker: Task<Void, Never>?
+    /// Snapshots reach this actor through unstructured tasks and can arrive out of creation
+    /// order; only newer ones are applied, so a late stale snapshot cannot clear newer artwork
+    /// or end a newer playing activity.
+    private var gate = LiveActivitySnapshotGate()
 
-    func synchronize(show: KXSFShow?, isPlaying: Bool, artworkRevision: String?) {
+    func synchronize(_ snapshot: LiveActivitySnapshot) {
+        guard gate.accept(snapshot) else {
+            logger.debug("Dropped stale Live Activity snapshot \(snapshot.sequence, privacy: .public)")
+            return
+        }
         desiredState = DesiredState(
             content: KXSFLiveActivityAttributes.ContentState(
-                showTitle: show?.name ?? "Live on KXSF",
-                hostName: show?.hostName,
-                timeRange: show?.timeRange,
-                artworkRevision: artworkRevision,
-                isPlaying: isPlaying
+                showTitle: snapshot.showTitle,
+                hostName: snapshot.hostName,
+                timeRange: snapshot.timeRange,
+                artworkRevision: snapshot.artworkRevision,
+                isPlaying: snapshot.isPlaying
             ),
-            isPlaying: isPlaying
+            isPlaying: snapshot.isPlaying
         )
 
         guard worker == nil else { return }
@@ -49,7 +57,15 @@ actor KXSFLiveActivityManager {
             }
 
             if let activity = activities.first {
-                await activity.update(content)
+                // Compare with the activity's live content and state right now (no remembered
+                // "last applied" value), so a dismissed/ended/replaced activity always updates.
+                let current = activity.content
+                let isCurrent = activity.activityState == .active && current.staleDate == nil
+                if LiveActivityUpdatePolicy.decision(
+                    current: current.state, isActive: isCurrent, desired: desired.content
+                ) == .update {
+                    await activity.update(content)
+                }
                 for duplicate in activities.dropFirst() {
                     await duplicate.end(content, dismissalPolicy: .immediate)
                 }

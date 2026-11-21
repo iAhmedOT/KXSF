@@ -4,7 +4,7 @@ import KXSFCore
 import WidgetKit
 
 @MainActor
-final class AudioPlayerService: NSObject, ObservableObject {
+final class AudioPlayerService: NSObject, ObservableObject, RadioTransport {
     static let shared = AudioPlayerService()
 
     @Published private(set) var state: PlaybackState = .idle {
@@ -21,10 +21,35 @@ final class AudioPlayerService: NSObject, ObservableObject {
     private var timeControlObservation: NSKeyValueObservation?
     private var startupTask: Task<Void, Never>?
     private var playbackGeneration = 0
+    /// True once the current AVPlayer has reported `.playing`; reset per player.
+    private var hasConfirmedPlaying = false
+    private var interruptionPolicy = PlaybackInterruptionPolicy()
+    private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
 
     init(endpoint: any StreamEndpointProviding = DirectKXSFEndpoint()) {
         self.endpoint = endpoint
         super.init()
+        observeInterruptions()
+        observeRouteLoss()
+    }
+
+    /// A lost route (unplugged headphones, disconnected car) must never lead to an automatic
+    /// resume, even if a call interruption arrives right after it.
+    private func observeRouteLoss() {
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            guard let reasonValue,
+                  AVAudioSession.RouteChangeReason(rawValue: reasonValue) == .oldDeviceUnavailable
+            else { return }
+            Task { @MainActor [weak self] in
+                self?.interruptionPolicy.routeBecameUnavailable()
+            }
+        }
     }
 
     func togglePlayback() {
@@ -36,7 +61,19 @@ final class AudioPlayerService: NSObject, ObservableObject {
         }
     }
 
+    /// User- or remote-command-initiated play. Voids any pending automatic resume.
     func play() {
+        interruptionPolicy.userChangedPlayback()
+        startPlayback()
+    }
+
+    /// User- or remote-command-initiated pause. Voids any pending automatic resume.
+    func pause() {
+        interruptionPolicy.userChangedPlayback()
+        stopPlayback()
+    }
+
+    private func startPlayback() {
         guard startupTask == nil else { return }
         switch state {
         case .idle, .failed:
@@ -66,7 +103,7 @@ final class AudioPlayerService: NSObject, ObservableObject {
         }
     }
 
-    func pause() {
+    private func stopPlayback() {
         playbackGeneration += 1
         startupTask?.cancel()
         startupTask = nil
@@ -75,6 +112,38 @@ final class AudioPlayerService: NSObject, ObservableObject {
         player?.pause()
         player = nil
         state = .idle
+    }
+
+    private func observeInterruptions() {
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let info = notification.userInfo
+            let typeValue = info?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let optionsValue = info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            Task { @MainActor [weak self] in
+                guard let typeValue, let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
+                let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsValue).contains(.shouldResume)
+                self?.handleInterruption(type, shouldResume: shouldResume)
+            }
+        }
+    }
+
+    private func handleInterruption(_ type: AVAudioSession.InterruptionType, shouldResume: Bool) {
+        switch type {
+        case .began:
+            if interruptionPolicy.interruptionBegan(state: state) == .pause {
+                stopPlayback()
+            }
+        case .ended:
+            if interruptionPolicy.interruptionEnded(shouldResume: shouldResume, state: state) == .resume {
+                startPlayback()
+            }
+        @unknown default:
+            break
+        }
     }
 
     private nonisolated static func configureAudioSession() async -> Bool {
@@ -91,6 +160,7 @@ final class AudioPlayerService: NSObject, ObservableObject {
     }
 
     private func observePlaybackState(of player: AVPlayer) {
+        hasConfirmedPlaying = false
         timeControlObservation?.invalidate()
         timeControlObservation = player.observe(
             \.timeControlStatus,
@@ -99,17 +169,27 @@ final class AudioPlayerService: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.player === player else { return }
 
+                let control: PlayerTimeControl
                 switch player.timeControlStatus {
-                case .playing:
-                    self.state = .playing
-                case .waitingToPlayAtSpecifiedRate:
-                    self.state = .loading
-                case .paused:
-                    if player.currentItem?.status == .failed {
-                        self.state = .failed(.streamUnavailable)
-                    }
-                @unknown default:
-                    self.state = .failed(.streamUnavailable)
+                case .playing: control = .playing
+                case .waitingToPlayAtSpecifiedRate: control = .waiting
+                case .paused: control = .paused
+                @unknown default: control = .unknown
+                }
+                if control == .playing { self.hasConfirmedPlaying = true }
+
+                let next = self.state.applying(
+                    timeControl: control,
+                    itemFailed: player.currentItem?.status == .failed,
+                    hasConfirmedPlaying: self.hasConfirmedPlaying
+                )
+                if next == .idle, self.state != .idle {
+                    // The system paused a stream we were playing (route loss, interruption, ...).
+                    // Live radio cannot resume a buffer: tear down so every surface reports idle.
+                    self.interruptionPolicy.playbackPausedBySystem()
+                    self.stopPlayback()
+                } else {
+                    self.state = next
                 }
             }
         }

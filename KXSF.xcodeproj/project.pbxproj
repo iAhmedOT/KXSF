@@ -34,6 +34,19 @@
 		B51CFF1E84E1BA4F8DBDE64A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 85D80152DC1B02901E72759D /* Assets.xcassets */; };
 		B6C80587F4A18E3E625AF14F /* AudioPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4B0FC982F5DECE6D29FAD0 /* AudioPlayerService.swift */; };
 		C2942660DE1A43B7CC99596E /* KXSFCore in Frameworks */ = {isa = PBXBuildFile; productRef = 11CF21B61F3CCB7BEBD744BD /* KXSFCore */; };
+		C2A1000000000000000000B1 /* KXSFCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A1000000000000000000A1 /* KXSFCarPlaySceneDelegate.swift */; };
+		C2A1000000000000000000B2 /* KXSFNowPlayingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A1000000000000000000A2 /* KXSFNowPlayingController.swift */; };
+		C2A2000000000000000000B1 /* KXSFWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A2000000000000000000A1 /* KXSFWatchApp.swift */; };
+		C2A2000000000000000000B2 /* WatchAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A2000000000000000000A2 /* WatchAudio.swift */; };
+		C2A2000000000000000000B3 /* WatchRadioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A2000000000000000000A3 /* WatchRadioModel.swift */; };
+		C2A2000000000000000000B4 /* WatchRadioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A2000000000000000000A4 /* WatchRadioView.swift */; };
+		C2A2000000000000000000B5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 85D80152DC1B02901E72759D /* Assets.xcassets */; };
+		C2A2000000000000000000B6 /* KXSFCore in Frameworks */ = {isa = PBXBuildFile; productRef = C2A2000000000000000000C1 /* KXSFCore */; };
+		C2A2000000000000000000B7 /* KXSFWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = C2A2000000000000000000A6 /* KXSFWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C2A3000000000000000000B1 /* KXSFWatchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A3000000000000000000A1 /* KXSFWatchUITests.swift */; };
+		C2A4000000000000000000B1 /* KXSFWatchComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A4000000000000000000A1 /* KXSFWatchComplication.swift */; };
+		C2A4000000000000000000B2 /* KXSFCore in Frameworks */ = {isa = PBXBuildFile; productRef = C2A4000000000000000000C1 /* KXSFCore */; };
+		C2A4000000000000000000B3 /* KXSFWatchComplication.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C2A4000000000000000000A3 /* KXSFWatchComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C9F662922277B25D8418CA78 /* ToggleKXSFPlaybackIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D88DA28D9117ED5BF567173 /* ToggleKXSFPlaybackIntent.swift */; };
 		D1341B4A40E774B984E76287 /* ToggleKXSFPlaybackIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDF3EC88489A697C3D4766D /* ToggleKXSFPlaybackIntent.swift */; };
 		DB1BE1600C801172DDDA1654 /* ListenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03C515BE7F55DE6FA6A7F153 /* ListenView.swift */; };
@@ -53,6 +66,27 @@
 			remoteGlobalIDString = 661FCC7CA4E8CD0B6B990F86;
 			remoteInfo = KXSF;
 		};
+		C2A2000000000000000000D5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E2AFA70959580E4FC59080FF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C2A2000000000000000000E1;
+			remoteInfo = KXSFWatch;
+		};
+		C2A3000000000000000000D5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E2AFA70959580E4FC59080FF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C2A2000000000000000000E1;
+			remoteInfo = KXSFWatch;
+		};
+		C2A4000000000000000000D5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E2AFA70959580E4FC59080FF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C2A4000000000000000000E1;
+			remoteInfo = KXSFWatchComplication;
+		};
 		DDDE4EE345E12AF61102DE9E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E2AFA70959580E4FC59080FF /* Project object */;
@@ -70,6 +104,28 @@
 			dstSubfolderSpec = 13;
 			files = (
 				F10DC273BC48F868E09D58AE /* KXSFLiveActivities.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A2000000000000000000D4 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				C2A2000000000000000000B7 /* KXSFWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A4000000000000000000D3 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C2A4000000000000000000B3 /* KXSFWatchComplication.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -99,6 +155,19 @@
 		AAFB0D09C0BE51F63D3F92A6 /* KXSFLiveActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFLiveActivities.swift; sourceTree = "<group>"; };
 		AB56C58DD618CD20CA3CAFAC /* KXSFMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KXSFMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7A905FA317401AD5971DD87 /* KXSFPlaybackSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFPlaybackSnapshot.swift; sourceTree = "<group>"; };
+		C2A1000000000000000000A1 /* KXSFCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		C2A1000000000000000000A2 /* KXSFNowPlayingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFNowPlayingController.swift; sourceTree = "<group>"; };
+		C2A2000000000000000000A1 /* KXSFWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFWatchApp.swift; sourceTree = "<group>"; };
+		C2A2000000000000000000A2 /* WatchAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAudio.swift; sourceTree = "<group>"; };
+		C2A2000000000000000000A3 /* WatchRadioModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRadioModel.swift; sourceTree = "<group>"; };
+		C2A2000000000000000000A4 /* WatchRadioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRadioView.swift; sourceTree = "<group>"; };
+		C2A2000000000000000000A5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C2A2000000000000000000A6 /* KXSFWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KXSFWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C2A3000000000000000000A1 /* KXSFWatchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFWatchUITests.swift; sourceTree = "<group>"; };
+		C2A3000000000000000000A2 /* KXSFWatchUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KXSFWatchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C2A4000000000000000000A1 /* KXSFWatchComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFWatchComplication.swift; sourceTree = "<group>"; };
+		C2A4000000000000000000A2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C2A4000000000000000000A3 /* KXSFWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KXSFWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		CBA54E97FD1146BBA1261FB2 /* KXSFUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KXSFUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D51D3C6AB571DAA0E258CA44 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		D5BB8166ECE4C4EFD37A6B29 /* KXSF */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KXSF; path = .; sourceTree = SOURCE_ROOT; };
@@ -133,6 +202,22 @@
 			buildActionMask = 2147483647;
 			files = (
 				C2942660DE1A43B7CC99596E /* KXSFCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A2000000000000000000D3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A2000000000000000000B6 /* KXSFCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A4000000000000000000D2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A4000000000000000000B2 /* KXSFCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -176,6 +261,9 @@
 				442BBA0278A1B5ED2A809CC5 /* Shared */,
 				9EFE120E05DE47AF45DC6AA2 /* Sources */,
 				8FA8FF2791F39D8152B4FBB5 /* UITests */,
+				C2A2000000000000000000A7 /* Watch */,
+				C2A4000000000000000000A4 /* WatchComplication */,
+				C2A3000000000000000000A3 /* WatchUITests */,
 				8A3102D05376EEE541224794 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -197,6 +285,9 @@
 				4376E2A46347A4D02138B77E /* KXSFLiveActivities.appex */,
 				AB56C58DD618CD20CA3CAFAC /* KXSFMac.app */,
 				CBA54E97FD1146BBA1261FB2 /* KXSFUITests.xctest */,
+				C2A2000000000000000000A6 /* KXSFWatch.app */,
+				C2A4000000000000000000A3 /* KXSFWatchComplication.appex */,
+				C2A3000000000000000000A2 /* KXSFWatchUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -226,6 +317,8 @@
 				EBBAB2BEF484F30A681AF44F /* InAppBrowser.swift */,
 				7F24F707666D23E9B5055F22 /* KXSFApp.swift */,
 				03C89E7DDA24A47D6297BB21 /* KXSFAppCoordinator.swift */,
+				C2A1000000000000000000A1 /* KXSFCarPlaySceneDelegate.swift */,
+				C2A1000000000000000000A2 /* KXSFNowPlayingController.swift */,
 				7DE72F091E122B8E3C466CC5 /* KXSFLiveActivityManager.swift */,
 				8F2697B9FE8AA61FB1D7C2CE /* LaunchSplashView.swift */,
 				03C515BE7F55DE6FA6A7F153 /* ListenView.swift */,
@@ -235,6 +328,38 @@
 			);
 			name = Sources;
 			path = App/Sources;
+			sourceTree = "<group>";
+		};
+		C2A2000000000000000000A7 /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				C2A2000000000000000000A5 /* Info.plist */,
+				C2A2000000000000000000A1 /* KXSFWatchApp.swift */,
+				C2A2000000000000000000A2 /* WatchAudio.swift */,
+				C2A2000000000000000000A3 /* WatchRadioModel.swift */,
+				C2A2000000000000000000A4 /* WatchRadioView.swift */,
+			);
+			name = Watch;
+			path = App/Watch;
+			sourceTree = "<group>";
+		};
+		C2A3000000000000000000A3 /* WatchUITests */ = {
+			isa = PBXGroup;
+			children = (
+				C2A3000000000000000000A1 /* KXSFWatchUITests.swift */,
+			);
+			name = WatchUITests;
+			path = App/WatchUITests;
+			sourceTree = "<group>";
+		};
+		C2A4000000000000000000A4 /* WatchComplication */ = {
+			isa = PBXGroup;
+			children = (
+				C2A4000000000000000000A2 /* Info.plist */,
+				C2A4000000000000000000A1 /* KXSFWatchComplication.swift */,
+			);
+			name = WatchComplication;
+			path = App/WatchComplication;
 			sourceTree = "<group>";
 		};
 		DFFE6B1FC71FD15AC2C4EBC4 /* App */ = {
@@ -266,11 +391,13 @@
 				31FCE454E71BFA245FDC17B7 /* Resources */,
 				6C176B37327A6258045A0EC5 /* Frameworks */,
 				729346660EF84B70C52EEAA7 /* Embed Foundation Extensions */,
+				C2A2000000000000000000D4 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				549CAC72B1608A883699B8D5 /* PBXTargetDependency */,
+				C2A2000000000000000000D6 /* PBXTargetDependency */,
 			);
 			name = KXSF;
 			packageProductDependencies = (
@@ -319,6 +446,65 @@
 			productReference = CBA54E97FD1146BBA1261FB2 /* KXSFUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		C2A2000000000000000000E1 /* KXSFWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C2A2000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatch" */;
+			buildPhases = (
+				C2A2000000000000000000D1 /* Sources */,
+				C2A2000000000000000000D2 /* Resources */,
+				C2A2000000000000000000D3 /* Frameworks */,
+				C2A4000000000000000000D3 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C2A4000000000000000000D6 /* PBXTargetDependency */,
+			);
+			name = KXSFWatch;
+			packageProductDependencies = (
+				C2A2000000000000000000C1 /* KXSFCore */,
+			);
+			productName = KXSFWatch;
+			productReference = C2A2000000000000000000A6 /* KXSFWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C2A3000000000000000000E1 /* KXSFWatchUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C2A3000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatchUITests" */;
+			buildPhases = (
+				C2A3000000000000000000D1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C2A3000000000000000000D6 /* PBXTargetDependency */,
+			);
+			name = KXSFWatchUITests;
+			packageProductDependencies = (
+			);
+			productName = KXSFWatchUITests;
+			productReference = C2A3000000000000000000A2 /* KXSFWatchUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		C2A4000000000000000000E1 /* KXSFWatchComplication */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C2A4000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatchComplication" */;
+			buildPhases = (
+				C2A4000000000000000000D1 /* Sources */,
+				C2A4000000000000000000D2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KXSFWatchComplication;
+			packageProductDependencies = (
+				C2A4000000000000000000C1 /* KXSFCore */,
+			);
+			productName = KXSFWatchComplication;
+			productReference = C2A4000000000000000000A3 /* KXSFWatchComplication.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		E57F8D471B99D1351843477C /* KXSFLiveActivities */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = AEA705EC9AD9DB3BC3F49FB1 /* Build configuration list for PBXNativeTarget "KXSFLiveActivities" */;
@@ -357,6 +543,11 @@
 						ProvisioningStyle = Automatic;
 						TestTargetID = 661FCC7CA4E8CD0B6B990F86;
 					};
+					C2A3000000000000000000E1 = {
+						DevelopmentTeam = Y7PURZ5849;
+						ProvisioningStyle = Automatic;
+						TestTargetID = C2A2000000000000000000E1;
+					};
 					E57F8D471B99D1351843477C = {
 						DevelopmentTeam = Y7PURZ5849;
 						ProvisioningStyle = Automatic;
@@ -384,6 +575,9 @@
 				661FCC7CA4E8CD0B6B990F86 /* KXSF */,
 				E57F8D471B99D1351843477C /* KXSFLiveActivities */,
 				A9D9FC200E172F12431A43CC /* KXSFUITests */,
+				C2A2000000000000000000E1 /* KXSFWatch */,
+				C2A3000000000000000000E1 /* KXSFWatchUITests */,
+				C2A4000000000000000000E1 /* KXSFWatchComplication */,
 			);
 		};
 /* End PBXProject section */
@@ -407,6 +601,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C2A2000000000000000000D2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A2000000000000000000B5 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FF8A45E47B718C5E76746CA0 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -420,7 +622,6 @@
 /* Begin PBXShellScriptBuildPhase section */
 		7A1C0DE5A2B34F6E9D10C5B1 /* Generate Mac AppIcon.icns */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 0;
 			buildActionMask = 2147483647;
 			files = (
 			);
@@ -475,6 +676,8 @@
 				0A070F3A0F6B6AD80891CEE0 /* InAppBrowser.swift in Sources */,
 				777780F11D83A01ADE09C7D0 /* KXSFApp.swift in Sources */,
 				300CCE5946DDA78FA5967BAE /* KXSFAppCoordinator.swift in Sources */,
+				C2A1000000000000000000B1 /* KXSFCarPlaySceneDelegate.swift in Sources */,
+				C2A1000000000000000000B2 /* KXSFNowPlayingController.swift in Sources */,
 				3A4542E1F1D8DD33A961BF77 /* KXSFArtworkRepository.swift in Sources */,
 				6179C1EFB0139956A2AC4B59 /* KXSFDesignSystem.swift in Sources */,
 				3E45532A7D8A1B804E8448E2 /* KXSFLiveActivityAttributes.swift in Sources */,
@@ -503,6 +706,33 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C2A2000000000000000000D1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A2000000000000000000B1 /* KXSFWatchApp.swift in Sources */,
+				C2A2000000000000000000B2 /* WatchAudio.swift in Sources */,
+				C2A2000000000000000000B3 /* WatchRadioModel.swift in Sources */,
+				C2A2000000000000000000B4 /* WatchRadioView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A3000000000000000000D1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A3000000000000000000B1 /* KXSFWatchUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2A4000000000000000000D1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2A4000000000000000000B1 /* KXSFWatchComplication.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -516,6 +746,21 @@
 			target = 661FCC7CA4E8CD0B6B990F86 /* KXSF */;
 			targetProxy = 5440D8AC58A324152D58EA15 /* PBXContainerItemProxy */;
 		};
+		C2A2000000000000000000D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C2A2000000000000000000E1 /* KXSFWatch */;
+			targetProxy = C2A2000000000000000000D5 /* PBXContainerItemProxy */;
+		};
+		C2A3000000000000000000D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C2A2000000000000000000E1 /* KXSFWatch */;
+			targetProxy = C2A3000000000000000000D5 /* PBXContainerItemProxy */;
+		};
+		C2A4000000000000000000D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C2A4000000000000000000E1 /* KXSFWatchComplication */;
+			targetProxy = C2A4000000000000000000D5 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -524,6 +769,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -594,7 +840,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 2.1;
+				MARKETING_VERSION = 2.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -672,7 +918,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 2.1;
+				MARKETING_VERSION = 2.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -726,6 +972,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -757,6 +1004,124 @@
 				TEST_TARGET_NAME = KXSF;
 			};
 			name = Debug;
+		};
+		C2A2000000000000000000A8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Watch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.fm.watchkitapp;
+				PRODUCT_NAME = KXSFWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		C2A2000000000000000000A9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = Y7PURZ5849;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Watch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.fm.watchkitapp;
+				PRODUCT_NAME = KXSFWatch;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		C2A3000000000000000000A4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.KXSFWatchUITests;
+				SDKROOT = watchos;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = KXSFWatch;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		C2A3000000000000000000A5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.KXSFWatchUITests;
+				SDKROOT = watchos;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_TARGET_NAME = KXSFWatch;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		C2A4000000000000000000A5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = Y7PURZ5849;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/WatchComplication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.fm.watchkitapp.stationwidget;
+				PRODUCT_NAME = KXSFWatchComplication;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		C2A4000000000000000000A6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/WatchComplication/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.KXSF.fm.watchkitapp.stationwidget;
+				PRODUCT_NAME = KXSFWatchComplication;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
 		};
 		D19F6161692E0D8EFFCF2FAD /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -828,6 +1193,33 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		C2A2000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2A2000000000000000000A8 /* Debug */,
+				C2A2000000000000000000A9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C2A3000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatchUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2A3000000000000000000A4 /* Debug */,
+				C2A3000000000000000000A5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C2A4000000000000000000F1 /* Build configuration list for PBXNativeTarget "KXSFWatchComplication" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2A4000000000000000000A5 /* Debug */,
+				C2A4000000000000000000A6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		F5E6CB14C94CF9457FF091EB /* Build configuration list for PBXNativeTarget "KXSF" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -865,6 +1257,14 @@
 			productName = KXSFCore;
 		};
 		91927DF5A62BFD62F3FC3146 /* KXSFCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KXSFCore;
+		};
+		C2A2000000000000000000C1 /* KXSFCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KXSFCore;
+		};
+		C2A4000000000000000000C1 /* KXSFCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KXSFCore;
 		};

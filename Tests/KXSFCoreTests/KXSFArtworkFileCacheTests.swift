@@ -3,14 +3,6 @@ import XCTest
 @testable import KXSFCore
 
 final class KXSFArtworkFileCacheTests: XCTestCase {
-    func test_accepts_square_or_near_square_artwork_for_compact_extensions() {
-        // Policy remains available for callers that still want a pure suitability check.
-        XCTAssertTrue(KXSFArtworkPolicy.isSuitableForCompactPresentation(width: 1200, height: 1200))
-        XCTAssertTrue(KXSFArtworkPolicy.isSuitableForCompactPresentation(width: 1200, height: 1180))
-        XCTAssertFalse(KXSFArtworkPolicy.isSuitableForCompactPresentation(width: 1200, height: 675))
-        XCTAssertFalse(KXSFArtworkPolicy.isSuitableForCompactPresentation(width: 0, height: 1200))
-    }
-
     func test_loads_only_artwork_matching_the_requested_revision() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

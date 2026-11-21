@@ -180,6 +180,54 @@ final class KXSFUITests: XCTestCase {
         attachScreenshot(named: "About")
     }
 
+    /// The round play button must be fully visible, tappable, and visually separate from the
+    /// floating bottom bar on every iPhone, including small home-button screens.
+    @MainActor
+    func test_iphone_listen_play_button_is_clear_of_bottom_navigation() throws {
+        try XCTSkipIf(isPad, "iPhone navigation")
+        let app = launchApp()
+        defer { app.terminate() }
+
+        let play = app.buttons["playback-control"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let listenTab = app.buttons["tab-listen"]
+        XCTAssertTrue(listenTab.exists)
+
+        let window = app.windows.firstMatch.frame
+        let playFrame = play.frame
+        let tabFrame = listenTab.frame
+        attachScreenshot(named: "Listen play clearance")
+
+        guard let barFrame = capsuleFrame(app) else { return }
+        let capsuleFrame = barFrame
+        XCTAssertEqual(capsuleFrame.minY, tabFrame.minY - 6, accuracy: 0.5, "Capsule top must be tab top minus 6pt padding")
+
+        XCTAssertTrue(window.contains(playFrame), "Play button \(playFrame) must be fully inside window \(window)")
+        XCTAssertTrue(window.contains(capsuleFrame), "Capsule \(capsuleFrame) must be inside window \(window)")
+        XCTAssertTrue(play.isHittable)
+        XCTAssertGreaterThanOrEqual(playFrame.width, 100, "Play button must keep its full 108pt circle")
+        XCTAssertGreaterThanOrEqual(playFrame.height, 100, "Play button must keep its full 108pt circle")
+        XCTAssertLessThanOrEqual(
+            playFrame.maxY, capsuleFrame.minY,
+            "Play circle \(playFrame) must not overlap the bar capsule \(capsuleFrame)"
+        )
+        XCTAssertLessThanOrEqual(
+            playFrame.maxY, tabFrame.minY - 1,
+            "Play button \(playFrame) must not overlap the bottom navigation \(tabFrame)"
+        )
+
+        // Primary action: tapping starts connecting (label flips) without needing network success.
+        let before = play.label
+        play.tap()
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@", before), object: play
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 10), .completed, "Tapping play must act on the stream")
+        // Layout is stable after the action.
+        XCTAssertLessThanOrEqual(play.frame.maxY, tabFrame.minY - 1)
+        XCTAssertTrue(play.isHittable)
+    }
+
     @MainActor
     private func assertKXSFVideoDestination(_ app: XCUIApplication, windowFrame: CGRect) {
         let title = app.scrollViews.staticTexts["KXSF Video"]
@@ -656,6 +704,284 @@ final class KXSFUITests: XCTestCase {
             XCTAssertEqual(play.label, "Pause KXSF live stream", "Playback restarted or stopped on resize to \(orientation.rawValue)")
             XCTAssertEqual(play.value as? String, "Playing")
         }
+    }
+
+    // MARK: iPhone long live-show card (debug fixture `-KXSFUITestLongLiveShow`)
+
+    // Mirrors KXSFListenUITestFixture (app target, DEBUG only; UI tests cannot import it).
+    private let fixtureTitle = "The Extended Late Night Community Radio Experimental Sounds and Field Recordings Hour"
+    private let fixtureHost = "Alexandria Montgomery-Featherstone"
+    private let fixtureTime = "10:00 pm - 12:00 am"
+    private let ax3 = "UICTContentSizeCategoryAccessibilityXL"
+    private let ax5 = "UICTContentSizeCategoryAccessibilityXXXL"
+
+    @MainActor
+    private func launchLongShow(contentSize: String?) -> XCUIApplication {
+        var args = ["-KXSFUITestLongLiveShow"]
+        if let contentSize { args += ["-UIPreferredContentSizeCategoryName", contentSize] }
+        return launchApp(arguments: args)
+    }
+
+    @MainActor
+    private func waitForRotation(landscape: Bool, _ app: XCUIApplication) {
+        let done = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                return landscape ? frame.width > frame.height : frame.height > frame.width
+            },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 8), .completed)
+    }
+
+    // Why not `swipeUp/Down`: those act on the scroll view's centre with a velocity-dependent
+    // distance, so a handful of `.slow` swipes moved the page only a few dozen points and never
+    // reached the end of a 1,500pt+ AX page. Why not "whole card visible": at AX sizes the card
+    // (title + host + time + 104pt artwork + padding) is routinely taller than the area above
+    // the floating capsule, especially in landscape, so that is physically impossible and was
+    // never a layout bug. Instead the helpers below drag by a computed distance, along the
+    // right-hand gutter (inside the scroll view, never on content, never on the capsule), and
+    // each text part must be reachable: fully visible if it can fit, otherwise its top edge
+    // and its bottom edge must each be reachable.
+
+    private enum ScrollGoal: String { case fully, topEdge, bottomEdge }
+
+    /// Region a reader actually sees: the scroll view's top to the floating capsule's top.
+    @MainActor
+    private func visibleBand(_ app: XCUIApplication) -> (top: CGFloat, bottom: CGFloat)? {
+        guard let capsule = capsuleFrame(app) else { return nil }
+        let scroll = app.scrollViews.firstMatch.frame
+        guard isUsable(scroll) else {
+            XCTFail("No usable scroll view frame: \(scroll)")
+            return nil
+        }
+        return (scroll.minY, capsule.minY)
+    }
+
+    private func isUsable(_ r: CGRect) -> Bool {
+        !r.isNull && !r.isInfinite && !r.isEmpty && r.minX.isFinite && r.minY.isFinite
+    }
+
+    /// Bounded wait (about 2s) for a finite capsule frame. One explicit failure, no assertion
+    /// loops; callers stop immediately when this returns nil.
+    /// Visible capsule bounds = union of the real tab button frames outset by the production
+    /// padding (`StationTabBar.capsulePadding`, published by the debug probe's accessibility
+    /// value). The probe's own frame is never used: under AX it reports (inf, inf, 0, 0).
+    @MainActor
+    private func capsuleFrame(_ app: XCUIApplication) -> CGRect? {
+        let probe = app.otherElements["station-tab-bar-padding"]
+        guard probe.waitForExistence(timeout: 5), let text = probe.value as? String,
+              let padding = Double(text).map({ CGFloat($0) }), padding > 0, padding < 20 else {
+            XCTFail("Padding probe missing or unreadable: exists \(probe.exists) value \(String(describing: probe.value))")
+            return nil
+        }
+        var union = CGRect.null
+        for id in ["listen", "shows", "live", "about"] {
+            let f = app.buttons["tab-\(id)"].frame
+            guard isUsable(f), f.width.isFinite, f.height.isFinite else {
+                XCTFail("tab-\(id) has no finite frame: \(f)")
+                return nil
+            }
+            union = union.union(f)
+        }
+        return union.insetBy(dx: -padding, dy: -padding)
+    }
+
+    private func settle(_ seconds: TimeInterval = 0.5) {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: seconds)
+    }
+
+    /// Drags the page so content moves by about `dy` points (dy > 0 reveals content below).
+    @MainActor
+    private func scrollContent(_ app: XCUIApplication, by dy: CGFloat) {
+        guard let band = visibleBand(app) else { return }
+        let x = app.windows.firstMatch.frame.maxX - 10  // gutter beside the 20pt content inset
+        let low = band.bottom - 24                       // always above the capsule
+        let high = band.top + 40
+        let distance = min(max(abs(dy), 24), low - high)
+        let start: CGFloat = dy > 0 ? low : high
+        let end: CGFloat = dy > 0 ? low - distance : high + distance
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: x, dy: start)).press(
+            forDuration: 0.05,
+            thenDragTo: origin.withOffset(CGVector(dx: x, dy: end)),
+            withVelocity: .slow,
+            thenHoldForDuration: 0.3  // stop on release: no fling momentum
+        )
+        settle()
+    }
+
+    /// Scrolls until `frame()` satisfies `goal` inside the visible band. Returns false when the
+    /// page stops moving first (content genuinely unreachable) or after a bounded number of tries.
+    @MainActor
+    private func bring(_ app: XCUIApplication, _ goal: ScrollGoal, _ frame: () -> CGRect) -> Bool {
+        guard let band = visibleBand(app) else { return false }
+        let height = band.bottom - band.top
+        let edgeSlack: CGFloat = 24  // an edge counts as readable only this far inside the band
+        for _ in 0..<6 {  // bounded: fail fast
+            let f = frame()
+            let dy: CGFloat
+            switch goal {
+            case .fully:
+                let margin = min(12, max(0, (height - f.height) / 2))
+                if f.minY >= band.top && f.maxY <= band.bottom { return true }
+                dy = f.maxY > band.bottom ? f.maxY - band.bottom + margin : f.minY - band.top - margin
+            case .topEdge:
+                if f.minY >= band.top && f.minY <= band.bottom - edgeSlack { return true }
+                dy = f.minY - (band.top + 12)
+            case .bottomEdge:
+                if f.maxY <= band.bottom && f.maxY >= band.top + edgeSlack { return true }
+                dy = f.maxY - (band.bottom - 12)
+            }
+            scrollContent(app, by: dy)
+            if abs(frame().minY - f.minY) < 1 {
+                scrollContent(app, by: dy > 0 ? 400 : -400)
+                if abs(frame().minY - f.minY) < 1 { return false }  // no further travel
+            }
+        }
+        return false
+    }
+
+    /// The long current-show card must show its full text at the given size: the card is not
+    /// capped at the fixed default height, title/host/time are each readable by scrolling, and
+    /// the whole play circle clears the floating tab capsule.
+    @MainActor
+    private func assertLongShowCardIsReadableAndPlayClear(
+        _ app: XCUIApplication, minimumGrowth: CGFloat?, name: String
+    ) {
+        let card = element(app, "now-playing-card")
+        let outer = element(app, "playback-status-card")
+        let play = app.buttons["playback-control"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "Fixture card must be presented")
+        XCTAssertTrue(play.exists)
+
+        // Full text is exposed (not a truncated label) for VoiceOver and automation.
+        for part in [fixtureTitle, fixtureHost, fixtureTime] {
+            XCTAssertTrue(card.label.contains(part), "Card label lost '\(part)': \(card.label)")
+        }
+        XCTAssertTrue(card.label.hasPrefix("Now playing:"))
+
+        let window = app.windows.firstMatch.frame
+        if let minimumGrowth {
+            // Pre-fix the outer card was capped at 148 + 36 padding; text needing more was cut.
+            XCTAssertGreaterThan(
+                outer.frame.height, minimumGrowth,
+                "Card \(outer.frame) did not grow beyond the old fixed cap; long text is clipped"
+            )
+        }
+        XCTAssertGreaterThanOrEqual(outer.frame.height, card.frame.height - 0.5,
+                                    "Content \(card.frame) taller than its card \(outer.frame): clipped")
+
+        // Each text part has its own probe frame (the card stays one combined VoiceOver element).
+        let parts = [
+            ("title", element(app, "now-playing-title")),
+            ("host", element(app, "now-playing-host")),
+            ("time", element(app, "now-playing-time")),
+        ]
+        for (partName, part) in parts {
+            XCTAssertTrue(part.waitForExistence(timeout: 5), "\(partName) probe missing")
+        }
+        guard let capsuleBefore = capsuleFrame(app), let band = visibleBand(app) else { return }
+        let bandHeight = band.bottom - band.top
+
+        // Back to the very top first (a drag that only moves content proves the gesture works).
+        for _ in 0..<12 {
+            let before = parts[0].1.frame.minY
+            scrollContent(app, by: -2000)
+            if abs(parts[0].1.frame.minY - before) < 1 { break }
+        }
+        attachScreenshot(named: "\(name) top")
+
+        // One consistent snapshot at the top: parts sit inside the card, in reading order, not overlapping.
+        let cardAtTop = outer.frame
+        var previousBottom = -CGFloat.infinity
+        for (partName, part) in parts {
+            let f0 = part.frame
+            XCTAssertGreaterThanOrEqual(f0.minY + 1, cardAtTop.minY, "\(partName) \(f0) starts above card \(cardAtTop)")
+            XCTAssertLessThanOrEqual(f0.maxY - 1, cardAtTop.maxY, "\(partName) \(f0) clipped by card \(cardAtTop)")
+            XCTAssertGreaterThanOrEqual(f0.minY + 1, previousBottom, "\(partName) \(f0) overlaps the previous part")
+            previousBottom = f0.maxY
+        }
+
+        // Reading progression, in order: title -> host -> time, each reachable on screen.
+        for (partName, part) in parts {
+
+            XCTAssertTrue(bring(app, .topEdge) { part.frame },
+                          "\(name): \(partName) top edge never readable. frame \(part.frame) band \(band)")
+            if partName == "title" { attachScreenshot(named: "\(name) title") }
+            if part.frame.height <= bandHeight {
+                XCTAssertTrue(bring(app, .fully) { part.frame },
+                              "\(name): \(partName) fits the band (\(bandHeight)) but was never fully visible. frame \(part.frame) band \(band)")
+            } else {
+                // Taller than the whole visible area: its bottom edge must be reachable too.
+                XCTAssertTrue(bring(app, .bottomEdge) { part.frame },
+                              "\(name): tall \(partName) bottom edge never readable. frame \(part.frame) band \(band)")
+            }
+            attachScreenshot(named: "\(name) \(partName)")
+        }
+        XCTAssertEqual(capsuleFrame(app) ?? .null, capsuleBefore, "The floating capsule must not move while scrolling")
+
+        // Play circle: full 108pt, inside the window, hittable and clear of the capsule.
+        XCTAssertTrue(bring(app, .fully) { play.frame }, "\(name): play never fully above the capsule. play \(play.frame) capsule \(capsuleBefore)")
+        XCTAssertTrue(play.isHittable, "Play not hittable at \(play.frame)")
+        let playFrame = play.frame
+        XCTAssertTrue(window.contains(playFrame), "Play \(playFrame) outside window \(window)")
+        XCTAssertGreaterThanOrEqual(playFrame.width, 100)
+        XCTAssertGreaterThanOrEqual(playFrame.height, 100)
+        XCTAssertLessThanOrEqual(playFrame.maxY, capsuleBefore.minY,
+                                 "Play \(playFrame) overlaps capsule \(capsuleBefore)")
+        XCTAssertLessThanOrEqual(playFrame.maxY, app.buttons["tab-listen"].frame.minY - 1)
+        attachScreenshot(named: "\(name) play")
+    }
+
+    @MainActor
+    func test_iphone_long_live_show_at_ax3_is_readable_and_play_clears_navigation() throws {
+        try XCTSkipIf(isPad, "iPhone Listen layout")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchLongShow(contentSize: ax3)
+        defer { app.terminate() }
+        assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: 148 + 36, name: "AX3 portrait")
+    }
+
+    @MainActor
+    func test_iphone_long_live_show_at_max_accessibility_size_is_readable_and_play_clears_navigation() throws {
+        try XCTSkipIf(isPad, "iPhone Listen layout")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchLongShow(contentSize: ax5)
+        defer { app.terminate() }
+        assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: 148 + 36, name: "AX5 portrait")
+    }
+
+    @MainActor
+    func test_iphone_long_live_show_at_max_accessibility_size_in_landscape() throws {
+        try XCTSkipIf(isPad, "iPhone Listen layout")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launchLongShow(contentSize: ax5)
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .portrait
+        }
+        waitForRotation(landscape: true, app)
+        assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: 148 + 36, name: "AX5 landscape")
+    }
+
+    @MainActor
+    func test_iphone_long_live_show_at_default_size_keeps_the_fixed_card_and_play_clearance() throws {
+        try XCTSkipIf(isPad, "iPhone Listen layout")
+        for landscape in [false, true] {
+            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+            let app = launchLongShow(contentSize: nil)
+            waitForRotation(landscape: landscape, app)
+            // Default-size aesthetic is unchanged: the card keeps its fixed 104pt + padding height.
+            let outer = element(app, "playback-status-card")
+            XCTAssertTrue(outer.waitForExistence(timeout: 10))
+            XCTAssertEqual(outer.frame.height, 104 + 36, accuracy: 1)
+            assertLongShowCardIsReadableAndPlayClear(
+                app, minimumGrowth: nil, name: landscape ? "Default landscape" : "Default portrait"
+            )
+            app.terminate()
+        }
+        XCUIDevice.shared.orientation = .portrait
     }
 
     @MainActor

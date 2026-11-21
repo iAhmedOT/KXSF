@@ -21,11 +21,16 @@ final class LiveShowStore: ObservableObject {
     /// True once the first refresh has been requested (it does not mean it succeeded).
     @Published private(set) var hasStartedInitialRefresh = false
 
-    private var lastScheduleRefresh: Date?
     private var lastUploadsRefresh: Date?
-    private var hostCache: [URL: String] = [:]
+    /// Found hosts plus a bounded (1 h) memory of pages confirmed to name no host.
+    private var hostLookups = KXSFShowHostLookupCache()
+    private var refreshController: ScheduleRefreshController!
 
     init() {
+        refreshController = ScheduleRefreshController(
+            schedule: { [weak self] in self?.schedule ?? KXSFSchedule(sections: []) },
+            fetch: { [weak self] in await self?.performScheduleRefresh() ?? .cancelled }
+        )
         if let data = UserDefaults.standard.data(forKey: Self.uploadsCacheKey),
            let cached = try? JSONDecoder().decode([KXSFYouTubeUpload].self, from: data) {
             uploads = Array(cached.prefix(Self.uploadLimit))
@@ -35,30 +40,58 @@ final class LiveShowStore: ObservableObject {
     var currentShow: KXSFShow? { schedule.currentShow }
     var showName: String? { currentShow?.name }
 
+    /// Event-driven refresh (scene active, CarPlay connect, manual). Runs only when due: first
+    /// load, a show boundary passed since the last success, the 15-minute fallback elapsed, or the
+    /// clock moved backwards — and never inside a failure-backoff window. Concurrent loads are
+    /// coalesced by the controller. The website stays the source of truth; failures keep the
+    /// last-known-good schedule. This does not start the timer loop; see `setRefreshDemand`.
     func refresh() async {
         hasStartedInitialRefresh = true
-        if let lastScheduleRefresh,
-           Date().timeIntervalSince(lastScheduleRefresh) < Self.refreshInterval,
-           !schedule.shows.isEmpty {
-            return
-        }
-        guard !isLoading else { return }
+        await refreshController.refreshIfDue()
+    }
 
+    /// Declares why the schedule should keep refreshing by itself (boundary/fallback/backoff
+    /// timer): an active scene, audio loading/playing, or a connected CarPlay session. With no
+    /// reason left the timer stops, so a backgrounded, silent app makes no scheduled requests.
+    func setRefreshDemand(_ reason: ScheduleRefreshController.Demand, active: Bool) {
+        refreshController.setDemand(reason, active: active)
+    }
+
+    /// Identity-keyed foreground registration (one id per scene/app); see
+    /// `ScheduleRefreshController.setSceneActive`.
+    func setSceneActive(_ scene: AnyHashable, active: Bool) {
+        refreshController.setSceneActive(scene, active: active)
+    }
+
+    func setPlaybackState(_ state: PlaybackState) {
+        refreshController.setPlaybackState(state)
+    }
+
+    private func performScheduleRefresh() async -> ScheduleRefreshController.Outcome {
+        // The controller guarantees a single load at a time.
         isLoading = true
         didFailToLoad = false
         defer { isLoading = false }
 
         do {
             let parsedSchedule = try await Self.loadSchedule()
+            // A stopped/cancelled loop must not publish a result nobody is waiting for.
+            guard !Task.isCancelled else { return .cancelled }
             guard !parsedSchedule.shows.isEmpty else {
                 didFailToLoad = true
-                return
+                return .failure
             }
+            // Time the success from receipt, not from the end of the host fan-out below.
+            refreshController.noteScheduleReceived()
             schedule = parsedSchedule
             await refreshShowHosts()
-            lastScheduleRefresh = .now
+            return .success
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                return .cancelled
+            }
             didFailToLoad = true
+            return .failure
         }
     }
 
@@ -128,7 +161,9 @@ final class LiveShowStore: ObservableObject {
     }
 
     private func refreshShowHosts() async {
-        var unresolved = schedule.showsPrioritizingCurrent().filter { hostCache[$0.detailURL] == nil }
+        let now = Date()
+        hostLookups.prune(keeping: Set(schedule.shows.map(\.detailURL)))
+        var unresolved = schedule.showsPrioritizingCurrent().filter { hostLookups.needsLookup($0.detailURL, now: now) }
 
         if unresolved.first?.isNowPlaying == true {
             await refreshHosts(for: [unresolved.removeFirst()])
@@ -141,29 +176,35 @@ final class LiveShowStore: ObservableObject {
     }
 
     private func refreshHosts(for batch: [KXSFShow]) async {
-        let entries = await withTaskGroup(of: (URL, String?).self, returning: [(URL, String?)].self) { group in
+        let entries = await withTaskGroup(
+            of: (URL, KXSFHostLookupOutcome).self, returning: [(URL, KXSFHostLookupOutcome)].self
+        ) { group in
             for show in batch {
                 group.addTask {
                     do {
+                        // `fetch` throws unless HTTP 200, so only a successful page reaches the parse.
                         let data = try await Self.fetch(show.detailURL, timeout: 10)
                         let host = KXSFShowDetailParser.hostName(in: String(decoding: data, as: UTF8.self))
-                        return (show.detailURL, host)
+                        let outcome: KXSFHostLookupOutcome = host.map(KXSFHostLookupOutcome.host) ?? .noHost
+                        return (show.detailURL, outcome)
                     } catch {
-                        return (show.detailURL, nil)
+                        // Transient (network, status, cancellation): never negative-cached.
+                        return (show.detailURL, .failed)
                     }
                 }
             }
 
-            var results: [(URL, String?)] = []
+            var results: [(URL, KXSFHostLookupOutcome)] = []
             for await entry in group {
                 results.append(entry)
             }
             return results
         }
 
-        for (url, host) in entries {
-            if let host { hostCache[url] = host }
+        let now = Date()
+        for (url, outcome) in entries {
+            hostLookups.record(outcome, for: url, now: now)
         }
-        schedule = schedule.enrichingHosts(hostCache)
+        schedule = schedule.enrichingHosts(hostLookups.hosts)
     }
 }

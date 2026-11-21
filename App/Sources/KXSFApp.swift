@@ -3,7 +3,8 @@ import SwiftUI
 
 @main
 struct KXSFApp: App {
-    @StateObject private var coordinator = KXSFAppCoordinator()
+    // Shared with the CarPlay scene; never construct a second coordinator.
+    private let coordinator = KXSFAppCoordinator.shared
     @State private var isSplashVisible = KXSFLaunchSplashPolicy.isEnabled(
         arguments: ProcessInfo.processInfo.arguments
     )

@@ -70,7 +70,27 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         store.$schedule.sink { [weak self] schedule in
             self?.updateStatus(show: schedule.currentShow)
         }.store(in: &subscriptions)
+        // Playback demand lives with the delegate (app lifetime), not the window: loading/playing
+        // keeps the schedule timer running with the window closed or menu-bar only. `sink` gets
+        // the new value (never re-read `player.state` here: @Published emits on willSet). The
+        // delegate is captured weakly, and the subscription is owned by `subscriptions`.
+        player.$state.sink { [weak self] state in
+            self?.store.setPlaybackState(state)
+        }.store(in: &subscriptions)
+        // Foreground demand follows NSApplication activation, not window visibility.
+        store.setSceneActive(Self.appSceneID, active: NSApp.isActive)
         Task { await store.refresh() }
+    }
+
+    private static let appSceneID = "mac-application"
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        store.setSceneActive(Self.appSceneID, active: true)
+        Task { await store.refresh() }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        store.setSceneActive(Self.appSceneID, active: false)
     }
 
     private func updateStatus(show: KXSFShow?) {

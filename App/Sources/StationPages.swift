@@ -8,6 +8,8 @@ extension EnvironmentValues {
     /// Space reserved under page content for the iPhone custom tab bar.
     /// iPad's native TabView manages its own insets, so it sets a small value.
     @Entry var stationBottomClearance: CGFloat = 112
+    /// Height at the bottom of the content area covered by the floating iPhone bar (plus a gap).
+    @Entry var stationNavigationReservedHeight: CGFloat = 0
 }
 
 /// iPhone: the Shows schedule (pass no player).

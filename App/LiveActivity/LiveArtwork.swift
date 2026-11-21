@@ -1,3 +1,5 @@
+import ImageIO
+import KXSFCore
 import SwiftUI
 import UIKit
 
@@ -12,11 +14,18 @@ struct LiveArtwork: View {
     let revision: String?
     let size: CGFloat
     let style: Style
+    /// When true, decode a thumbnail no larger than the tile at the display scale instead of
+    /// handing the full 512 px cached JPEG to SwiftUI. Used only by the `.small` family;
+    /// medium Lock Screen and Dynamic Island keep the original decode path unchanged.
+    let downsamplesToTile: Bool
 
-    init(revision: String?, size: CGFloat = 44, style: Style = .standard) {
+    @Environment(\.displayScale) private var displayScale
+
+    init(revision: String?, size: CGFloat = 44, style: Style = .standard, downsamplesToTile: Bool = false) {
         self.revision = revision
         self.size = size
         self.style = style
+        self.downsamplesToTile = downsamplesToTile
     }
 
     var body: some View {
@@ -51,17 +60,27 @@ struct LiveArtwork: View {
     }
 
     private var uiImage: UIImage? {
+        guard let data = KXSFArtworkRepository.data(matching: revision) else { return nil }
+        guard downsamplesToTile else { return UIImage(data: data) }
+        let maxPixel = LiveActivityArtworkSizing.maximumPixelSide(
+            pointSide: Double(size),
+            displayScale: Double(displayScale)
+        )
         guard
-            let data = KXSFArtworkRepository.data(matching: revision),
-            let image = UIImage(data: data)
-        else { return nil }
-        return image
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            ] as CFDictionary)
+        else { return nil } // undecodable bytes: show the station logo, never a broken tile
+        return UIImage(cgImage: thumbnail)
     }
 
     /// Finished circular tile for compact / minimal Dynamic Island.
     private var circularBitmap: UIImage {
         let scale = max(UITraitCollection.current.displayScale, 2)
-        let pixelSide = max(size * scale, 1)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = false
@@ -103,9 +122,6 @@ struct LiveArtwork: View {
             cg.setStrokeColor(UIColor.white.withAlphaComponent(0.35).cgColor)
             cg.setLineWidth(max(0.8, 1.0 / scale))
             cg.strokeEllipse(in: bounds.insetBy(dx: 0.4, dy: 0.4))
-
-            // Keep the compiler happy about unused pixel math in debug.
-            _ = pixelSide
         }
     }
 

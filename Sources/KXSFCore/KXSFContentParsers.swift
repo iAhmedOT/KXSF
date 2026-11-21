@@ -69,34 +69,7 @@ public struct KXSFYouTubeUpload: Sendable, Codable, Equatable, Identifiable {
     }
 }
 
-public enum KXSFYouTubeFeedParser {
-    public static func uploads(in xml: String) -> [KXSFYouTubeUpload] {
-        matches("<entry\\b[^>]*>.*?</entry>", in: xml).compactMap { entry in
-            guard
-                let videoID = firstCapture("<yt:videoId>(.*?)</yt:videoId>", in: entry),
-                let title = firstCapture("<title>(.*?)</title>", in: entry).flatMap(plainText),
-                !videoID.isEmpty
-            else {
-                return nil
-            }
-
-            let publishedAt = firstCapture("<published>(.*?)</published>", in: entry)
-                .flatMap { ISO8601DateFormatter().date(from: $0) }
-            let thumbnailURL = firstCapture("<media:thumbnail[^>]*url=[\\\"']([^\\\"']+)[\\\"']", in: entry)
-                .flatMap { URL(string: KXSFHTMLText.decodeEntities($0)) }
-
-            return KXSFYouTubeUpload(
-                videoID: videoID,
-                title: title,
-                publishedAt: publishedAt,
-                thumbnailURL: thumbnailURL
-            )
-        }
-    }
-}
-
-/// Parses the public, official KXSF YouTube Videos page only as a fallback when
-/// YouTube's documented Atom endpoint is unavailable. Entries missing a stable
+/// Parses the public, official KXSF YouTube Videos page. Entries missing a stable
 /// YouTube video ID, title, or thumbnail are intentionally discarded.
 public enum KXSFYouTubePageParser {
     public static func uploads(in html: String) -> [KXSFYouTubeUpload] {
@@ -241,17 +214,6 @@ private func firstCapture(_ pattern: String, in source: String) -> String? {
         return nil
     }
     return String(source[range])
-}
-
-private func matches(_ pattern: String, in source: String) -> [String] {
-    guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
-        return []
-    }
-    let range = NSRange(source.startIndex..<source.endIndex, in: source)
-    return regex.matches(in: source, range: range).compactMap { match in
-        guard let range = Range(match.range, in: source) else { return nil }
-        return String(source[range])
-    }
 }
 
 private func plainText(_ source: String) -> String? {

@@ -339,13 +339,11 @@ final class KXSFUpNextTests: XCTestCase {
         XCTAssertEqual(next?.show.name, "Blue Lew Show")
         XCTAssertEqual(next?.start, instant(2026, 11, 16, 14))
         XCTAssertNil(next?.end)
-        XCTAssertFalse(KXSFUpNext.isCurrentShowUncertain(in: liveMonday, at: bravoTime))
     }
 
     func test_after_a_start_only_show_begins_current_is_uncertain_but_later_start_is_next() {
         let during = instant(2026, 11, 16, 15)
         XCTAssertNil(KXSFUpNext.currentOccurrence(in: liveMonday, at: during))
-        XCTAssertTrue(KXSFUpNext.isCurrentShowUncertain(in: liveMonday, at: during))
         XCTAssertEqual(nextName(during, in: liveMonday), "Later")
         XCTAssertEqual(KXSFUpNext.upcoming(in: liveMonday, at: during, limit: 2).map(\.show.name), ["Later", "Delta"])
         // The week recurs, so the third following show is next Monday's Morning.
@@ -385,7 +383,6 @@ final class KXSFUpNextTests: XCTestCase {
         ])
         let now = instant(2026, 11, 16, 12, 30)
         XCTAssertNil(KXSFUpNext.currentOccurrence(in: s, at: now))
-        XCTAssertTrue(KXSFUpNext.isCurrentShowUncertain(in: s, at: now))
         XCTAssertEqual(KXSFUpNext.calculate(in: s, at: now), .unavailable)
         // Once Monday is over, Tuesday is justified again.
         XCTAssertEqual(nextName(instant(2026, 11, 17, 0, 30), in: s), "Delta")

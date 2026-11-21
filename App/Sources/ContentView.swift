@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var selectedTab: StationTab = .listen
     @State private var browserDestination: InAppBrowserDestination?
     @Environment(\.scenePhase) private var scenePhase
+    /// Stable identity of this scene's view, so each iPad scene registers independently.
+    @State private var sceneID = UUID()
 
     /// iPad uses the native sidebar-adaptable TabView; iPhone keeps its
     /// existing custom bottom bar with separate Listen and Shows destinations.
@@ -22,12 +24,15 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .task {
+            liveShow.setSceneActive(sceneID, active: scenePhase == .active)
             await liveShow.refresh()
         }
         .onChange(of: scenePhase) { _, phase in
+            liveShow.setSceneActive(sceneID, active: phase == .active)
             guard phase == .active else { return }
             Task { await liveShow.refresh() }
         }
+        .onDisappear { liveShow.setSceneActive(sceneID, active: false) }
         .onOpenURL { url in
             guard url.scheme == "kxsf", url.host == "listen" else { return }
             selectedTab = .listen
@@ -85,13 +90,17 @@ struct ContentView: View {
     private var phoneRoot: some View {
         GeometryReader { geometry in
             let navigationHeight: CGFloat = 70
-            let navigationSafeAreaOverlap: CGFloat = 16
+            // Bar dips up to 16pt into the bottom safe area (home indicator
+            // devices). With no bottom inset (home-button devices) it would
+            // fall off screen, so it sits 8pt above the edge instead.
+            let navigationSafeAreaOverlap = min(16, geometry.safeAreaInsets.bottom - 8)
 
             ZStack {
                 StationBackdrop(isLive: player.state.isPlaying)
                     .ignoresSafeArea()
 
                 selectedDestination
+                    .environment(\.stationNavigationReservedHeight, navigationHeight - navigationSafeAreaOverlap + 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
                 StationTabBar(selectedTab: $selectedTab)
@@ -199,11 +208,27 @@ private struct StationTabBar: View {
                 .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
             }
         }
-        .padding(6)
+        .padding(Self.capsulePadding)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay { Capsule().stroke(.white.opacity(0.14), lineWidth: 1) }
+        #if DEBUG
+        // Debug-only, non-interactive probe. Its frame is NOT used (a clear background shape
+        // reports an infinite frame under AX); it only publishes the production padding so UI
+        // tests derive the capsule edge from the tab buttons' real frames minus this value.
+        .overlay(alignment: .topLeading) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityIdentifier("station-tab-bar-padding")
+                .accessibilityValue("\(Self.capsulePadding)")
+        }
+        #endif
     }
+
+    /// Space between the tab buttons and the visible capsule edge (single source of truth).
+    static let capsulePadding: CGFloat = 6
 }
 
 #Preview {

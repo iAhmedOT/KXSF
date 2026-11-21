@@ -208,17 +208,22 @@ public enum KXSFUpNext {
             .max { $0.start < $1.start }
     }
 
-    /// True when the clock cannot confirm what is on air: a start-only show has begun
-    /// (end unknown) or an unreadable entry exists for today, and no fully-known show
-    /// is confirmed current.
-    public static func isCurrentShowUncertain(in schedule: KXSFSchedule, at date: Date) -> Bool {
-        guard let model = model(in: schedule, around: date) else { return false }
-        if currentOccurrence(in: schedule, at: date) != nil { return false }
-        if model.windows.contains(where: { $0.start <= date && date < $0.end }) { return true }
-        guard let latestStarted = model.known.filter({ $0.start <= date }).max(by: { $0.start < $1.start }) else {
-            return false
+    /// The single show the clock places on air, or nil whenever that is not certain.
+    /// Stricter than `currentOccurrence`: returns nil when
+    /// - more than one fully-known range contains `date` (overlap),
+    /// - an unreadable entry's day window contains `date`, or
+    /// - a start-only show started at or after the candidate's start (it may still be on).
+    public static func unambiguousCurrentOccurrence(in schedule: KXSFSchedule, at date: Date) -> KXSFShowOccurrence? {
+        guard let model = model(in: schedule, around: date) else { return nil }
+        let containing = model.known.filter { occurrence in
+            occurrence.end.map { occurrence.start <= date && date < $0 } ?? false
         }
-        return latestStarted.end == nil
+        guard containing.count == 1, let candidate = containing.first else { return nil }
+        if model.windows.contains(where: { $0.start <= date && date < $0.end }) { return nil }
+        let startOnlyConflict = model.known.contains { occurrence in
+            occurrence.end == nil && occurrence.start >= candidate.start && occurrence.start <= date
+        }
+        return startOnlyConflict ? nil : candidate
     }
 
     private static func upcomingResult(in schedule: KXSFSchedule, at date: Date, limit: Int) -> [KXSFShowOccurrence] {
