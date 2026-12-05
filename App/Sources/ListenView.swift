@@ -815,23 +815,56 @@ enum KXSFRewindUITestFixture {
 /// test text, not station data.
 enum KXSFListenUITestFixture {
     static let argument = "-KXSFUITestLongLiveShow"
-    static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
+    static var isEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains(argument) || KXSFArtworkEdgesFixture.isEnabled
+    }
 
     static let name = "The Extended Late Night Community Radio Experimental Sounds and Field Recordings Hour"
     static let host = "Alexandria Montgomery-Featherstone"
     static let timeRange = "10:00 pm - 12:00 am"
 
-    /// No artwork URL: the card shows the standard artwork placeholder at its real 104pt size,
-    /// so the test needs no network.
-    static let show = KXSFShow(
-        day: .monday,
-        name: name,
-        timeRange: timeRange,
-        detailURL: URL(string: "https://fixture.invalid/long-live-show")!,
-        artworkURL: nil,
-        hostName: host,
-        isNowPlaying: true
-    )
+    /// No artwork URL (unless the artwork-edges fixture is on, which supplies a placeholder URL
+    /// that is never fetched): the test needs no network.
+    static var show: KXSFShow {
+        KXSFShow(
+            day: .monday,
+            name: KXSFArtworkEdgesFixture.isEnabled ? "Artwork Edge Fixture" : name,
+            timeRange: timeRange,
+            detailURL: URL(string: "https://fixture.invalid/long-live-show")!,
+            artworkURL: KXSFArtworkEdgesFixture.isEnabled ? URL(string: "https://fixture.invalid/art.png") : nil,
+            hostName: host,
+            isNowPlaying: true
+        )
+    }
+}
+
+/// Debug-only synthetic artwork (`-KXSFUITestArtworkEdges`, plus `-KXSFUITestArtworkWide` for a
+/// non-square image) with red/green/blue/yellow markers at TL/TR/BL/BR. `ShowArtwork` feeds it
+/// through its normal image fit/frame path. Compiled out of Release.
+enum KXSFArtworkEdgesFixture {
+    static let argument = "-KXSFUITestArtworkEdges"
+    static let wideArgument = "-KXSFUITestArtworkWide"
+    static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
+    static var isWide: Bool { ProcessInfo.processInfo.arguments.contains(wideArgument) }
+
+    static let image: UIImage? = {
+        guard isEnabled else { return nil }
+        let size = isWide ? CGSize(width: 800, height: 450) : CGSize(width: 600, height: 600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor.darkGray.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let m: CGFloat = 90
+            let marks: [(UIColor, CGRect)] = [
+                (.red, CGRect(x: 0, y: 0, width: m, height: m)),
+                (.green, CGRect(x: size.width - m, y: 0, width: m, height: m)),
+                (.blue, CGRect(x: 0, y: size.height - m, width: m, height: m)),
+                (.yellow, CGRect(x: size.width - m, y: size.height - m, width: m, height: m)),
+            ]
+            for (color, rect) in marks { color.setFill(); ctx.fill(rect) }
+        }
+    }()
 }
 #endif
 
@@ -1042,34 +1075,59 @@ struct ShowArtwork: View {
 
     var body: some View {
         Group {
-            if let artworkURL = show.artworkURL {
-                AsyncImage(url: artworkURL, transaction: Transaction(animation: .default)) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        artworkFallback
-                    }
-                }
+            #if DEBUG
+            if let test = KXSFArtworkEdgesFixture.image {
+                // Same production fit/frame path as remote artwork, with synthetic corner art.
+                fitted(Image(uiImage: test))
             } else {
-                artworkFallback
+                content
             }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                .stroke(.white.opacity(0.16), lineWidth: 1)
+            #else
+            content
+            #endif
         }
         .accessibilityHidden(true)
     }
 
     @ViewBuilder
+    private var content: some View {
+        if let artworkURL = show.artworkURL {
+            AsyncImage(url: artworkURL, transaction: Transaction(animation: .default)) { phase in
+                switch phase {
+                case .success(let image):
+                    fitted(image)
+                default:
+                    artworkFallback
+                }
+            }
+        } else {
+            artworkFallback
+        }
+    }
+
+    /// Actual artwork: whole image, aspect preserved, in a square slot. No crop, mask or overlay.
+    /// Subtle rounding (~7pt on 210pt art, ~2pt on 58pt) is applied after `.scaledToFit()`, so it
+    /// clips the image's actual rendered bounds, not the square slot. It trims a tiny corner area.
+    private func fitted(_ image: Image, rounded: Bool = true) -> some View {
+        image
+            .resizable()
+            .scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius: rounded ? min(size * 0.035, 8) : 0, style: .continuous))
+            .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
     private var artworkFallback: some View {
         if usesLogoFallback {
-            Image("KXSFLogo").resizable().scaledToFit()
+            fitted(Image("KXSFLogo"), rounded: false)
         } else {
             noteFallback
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                        .stroke(.white.opacity(0.16), lineWidth: 1)
+                }
         }
     }
 
