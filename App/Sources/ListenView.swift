@@ -421,7 +421,19 @@ struct ListenView: View {
     }
 
     private var stationTitle: String { showsRewind ? "KXSF Rewind" : "KXSF Live" }
-    private static let rewindByline = "Previously aired on KXSF"
+    private static let rewindByline = "Prerecorded shows previously aired on KXSF 102.5"
+
+    /// Byline: one line at regular sizes (12pt, mild shrink floor ≈ 11pt); wraps at accessibility sizes.
+    private func rewindBylineText(centered: Bool) -> some View {
+        Text(Self.rewindByline)
+            .font(.system(size: 12))
+            .multilineTextAlignment(centered ? .center : .leading)
+            // Wide (non-centered) variant sits beside the logo, so it may wrap instead of truncating.
+            .lineLimit(centered && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+            .minimumScaleFactor(centered && !dynamicTypeSize.isAccessibilitySize ? 0.92 : 1)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.white.opacity(0.62))
+    }
 
     private var stationFallbackLabel: String {
         let base = showsRewind ? "KXSF Rewind. \(Self.rewindByline)" : "KXSF Live"
@@ -440,11 +452,7 @@ struct ListenView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Color.white)
                     if showsRewind {
-                        Text(Self.rewindByline)
-                            .font(.footnote)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundStyle(.white.opacity(0.62))
+                        rewindBylineText(centered: true)
                     }
                 }
                 if isStreamFailed {
@@ -467,10 +475,7 @@ struct ListenView: View {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         .foregroundStyle(.white)
                     if showsRewind {
-                        Text(Self.rewindByline)
-                            .font(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundStyle(.white.opacity(0.62))
+                        rewindBylineText(centered: false)
                     }
                     if isStreamFailed {
                         Text("Stream unavailable")
