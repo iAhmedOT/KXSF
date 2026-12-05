@@ -10,6 +10,65 @@ extension EnvironmentValues {
     @Entry var stationBottomClearance: CGFloat = 112
     /// Height at the bottom of the content area covered by the floating iPhone bar (plus a gap).
     @Entry var stationNavigationReservedHeight: CGFloat = 0
+    /// True only inside the Duo outer-screen secondary tabs, which draw the artwork wash and use
+    /// tinted native glass for cards and rows. Every other shell keeps its original surfaces.
+    @Entry var stationGlassSurfaces: Bool = false
+    /// Current-show artwork palette, extracted once at the scene root and shared by Listen and
+    /// the secondary tabs. Empty means "no artwork colours": the wash stays plain dark.
+    @Entry var stationWashColors: [ArtworkRGB] = []
+}
+
+/// Card/row surface. Outside the Duo outer secondary tabs it is exactly the original surface
+/// (material or white fill, plus hairline stroke). Inside them it is native tinted Liquid Glass
+/// (iOS 26+), or a dark opaque-ish fallback for Reduce Transparency / older systems.
+private struct StationSurface: ViewModifier {
+    let cornerRadius: CGFloat
+    /// Original non-glass fill: white at this opacity, or `.ultraThinMaterial` when nil.
+    let fillOpacity: Double?
+    let strokeOpacity: Double
+    let interactive: Bool
+    @Environment(\.stationGlassSurfaces) private var glassSurfaces
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius) }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !glassSurfaces {
+            if let fillOpacity {
+                content
+                    .background(.white.opacity(fillOpacity), in: shape)
+                    .overlay { shape.stroke(.white.opacity(strokeOpacity), lineWidth: 1) }
+            } else {
+                content
+                    .background(.ultraThinMaterial, in: shape)
+                    .overlay { shape.stroke(.white.opacity(strokeOpacity), lineWidth: 1) }
+            }
+        } else if reduceTransparency {
+            darkFallback(content)
+        } else if #available(iOS 26, *) {
+            content.glassEffect(.regular.tint(.black.opacity(0.28)).interactive(interactive), in: shape)
+        } else {
+            darkFallback(content)
+        }
+    }
+
+    private func darkFallback(_ content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.72), in: shape)
+            .overlay { shape.stroke(.white.opacity(0.16), lineWidth: 1) }
+    }
+}
+
+private extension View {
+    func stationSurface(
+        cornerRadius: CGFloat,
+        fill: Double?,
+        stroke: Double,
+        interactive: Bool = false
+    ) -> some View {
+        modifier(StationSurface(cornerRadius: cornerRadius, fillOpacity: fill, strokeOpacity: stroke, interactive: interactive))
+    }
 }
 
 /// iPhone: the Shows schedule (pass no player).
@@ -18,17 +77,27 @@ extension EnvironmentValues {
 struct ShowsView: View {
     @ObservedObject var liveShow: LiveShowStore
     var player: AudioPlayerService?
+    /// True for the wide-shell Listen page (iPad and a foldable's open display).
+    var showsHorizontalLogo: Bool
     @State private var expandedDay: KXSFWeekday?
 
-    init(liveShow: LiveShowStore, player: AudioPlayerService? = nil) {
+    /// iPad experiment: larger, edge-feathered header logo (false for Duo inner and phones).
+    var enlargesHeaderLogo: Bool
+
+    init(liveShow: LiveShowStore, player: AudioPlayerService? = nil, showsHorizontalLogo: Bool = false,
+         enlargesHeaderLogo: Bool = false) {
         self.liveShow = liveShow
         self.player = player
+        self.showsHorizontalLogo = showsHorizontalLogo
+        self.enlargesHeaderLogo = enlargesHeaderLogo
     }
 
     var body: some View {
         StationPage(
             title: player == nil ? "Shows" : "Listen",
-            eyebrow: player == nil ? "WEEKLY KXSF SCHEDULE" : "LIVE RADIO & WEEKLY SCHEDULE"
+            eyebrow: player == nil ? "WEEKLY KXSF SCHEDULE" : "LIVE RADIO & WEEKLY SCHEDULE",
+            showsHorizontalLogo: showsHorizontalLogo,
+            enlargesHeaderLogo: enlargesHeaderLogo
         ) {
             if let player {
                 UnifiedListenCard(player: player, liveShow: liveShow)
@@ -69,7 +138,7 @@ struct ShowsView: View {
                         .foregroundStyle(.white.opacity(0.68))
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        .stationSurface(cornerRadius: 18, fill: 0.06, stroke: 0)
                         .accessibilityIdentifier("up-next-unavailable")
                 }
             }
@@ -93,7 +162,14 @@ struct ShowsView: View {
                     ShowRow(show: currentShow, emphasis: true)
                 }
 
-                upNextSection
+                if liveShow.isShowingSavedSchedule {
+                    Text("Saved schedule. The live schedule could not be refreshed, so what is on air now is not confirmed.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .accessibilityIdentifier("saved-schedule-notice")
+                } else {
+                    upNextSection
+                }
 
                 Text("FULL SCHEDULE")
                     .font(.caption.weight(.bold))
@@ -120,7 +196,8 @@ struct ShowsView: View {
                     }
                     .tint(stationYellow)
                     .padding(14)
-                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                    // Outer disclosure carries the glass; its rows stay flat inside it (no nested glass).
+                    .stationSurface(cornerRadius: 20, fill: 0.06, stroke: 0)
                 }
             }
         }
@@ -153,7 +230,7 @@ struct KXSFLiveView: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(10)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                            .stationSurface(cornerRadius: 20, fill: 0.06, stroke: 0, interactive: true)
                         }
                     }
                 }
@@ -233,7 +310,11 @@ struct AboutKXSFView: View {
     @State private var contentWidth: Double = 0
 
     var body: some View {
-        StationPage(title: "About KXSF", eyebrow: "SAN FRANCISCO COMMUNITY RADIO") {
+        StationPage(
+            title: "About KXSF",
+            eyebrow: "SAN FRANCISCO COMMUNITY RADIO",
+            bouncesOnlyWhenScrollable: true
+        ) {
             StationCard(
                 title: "Broadcasting diverse voices",
                 detail: "KXSF 102.5 FM is a San Francisco Community Radio project: an all-volunteer, IRS-recognized 501(c)(3) nonprofit supporting creative, socially aware, and community-led programming.",
@@ -307,11 +388,7 @@ private struct SocialLinkButton: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 52)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(.white.opacity(0.12), lineWidth: 1)
-        }
+        .stationSurface(cornerRadius: 18, fill: 0.07, stroke: 0.12, interactive: true)
     }
 }
 
@@ -342,7 +419,7 @@ private struct ShowRow: View {
                             .foregroundStyle(.white.opacity(0.66))
                     }
                     if emphasis {
-                        Text(show.timeRange)
+                        Text(show.displayTimeRange)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(stationYellow)
                     }
@@ -353,10 +430,9 @@ private struct ShowRow: View {
                     .foregroundStyle(stationYellow)
             }
             .padding(emphasis ? 14 : 10)
-            .background(.white.opacity(emphasis ? 0.11 : 0.06), in: RoundedRectangle(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.12), lineWidth: 1) }
+            .stationSurface(cornerRadius: 20, fill: emphasis ? 0.11 : 0.06, stroke: 0.12, interactive: true)
         }
-        .accessibilityLabel("\(emphasis ? "On air now, " : "")\(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.timeRange)")
+        .accessibilityLabel("\(emphasis ? "On air now, " : "")\(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.displayTimeRange)")
         .accessibilityIdentifier(emphasis ? "on-air-now-card" : "show-row")
     }
 }
@@ -391,8 +467,7 @@ private struct UpNextRow: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.14), lineWidth: 1) }
+            .stationSurface(cornerRadius: 18, fill: 0.09, stroke: 0.14, interactive: true)
         }
         .accessibilityLabel("Up next: \(show.name), \(show.day.rawValue), \(show.timeRange), Pacific time")
         .accessibilityIdentifier("up-next-card")
@@ -442,6 +517,7 @@ private struct UnifiedListenCard: View {
     @ObservedObject var player: AudioPlayerService
     @ObservedObject var liveShow: LiveShowStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.stationGlassSurfaces) private var glassSurfaces
     /// Measured width of this card (the same column width as the schedule cards).
     @State private var cardWidth: Double = 0
 
@@ -482,8 +558,8 @@ private struct UnifiedListenCard: View {
         }
         .frame(maxWidth: .infinity)
         .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.14), lineWidth: 1) }
+        // Original material + hairline outside the glass shells; glass inside them.
+        .stationSurface(cornerRadius: 24, fill: nil, stroke: 0.14)
         .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { cardWidth = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback-status-card")
@@ -528,7 +604,7 @@ private struct UnifiedListenCard: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.72))
                         }
-                        Text(show.timeRange)
+                        Text(show.displayTimeRange)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(stationYellow)
                     }
@@ -538,7 +614,7 @@ private struct UnifiedListenCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.timeRange)")
+            .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.displayTimeRange)")
             .accessibilityIdentifier("on-air-now-card")
         } else {
             HStack(spacing: 14) {
@@ -580,7 +656,8 @@ private struct UnifiedListenCard: View {
                 }
             }
             .frame(width: 80, height: 80)
-            .background(.ultraThinMaterial, in: Circle())
+            // Inside a glass card the circle is a flat tint (no glass-on-glass nesting).
+            .background(glassSurfaces ? AnyShapeStyle(.white.opacity(0.10)) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
             .overlay { Circle().stroke(.white.opacity(0.18), lineWidth: 1) }
             .contentShape(Circle())
         }
@@ -593,24 +670,172 @@ private struct UnifiedListenCard: View {
     }
 }
 
+/// Builds a transparent-background version of the official horizontal logo (iPad header only).
+/// Only near-black pixels connected to the image border become transparent; enclosed black
+/// lettering stays opaque. A 3px band along that boundary gets a soft alpha ramp, with colour
+/// kept as "original over black" so edges dissolve into whatever is behind without a halo.
+enum KXSFLogoCutout {
+    static let image: CGImage? = make()
+
+    private static func make() -> CGImage? {
+        #if canImport(UIKit)
+        guard let source = UIImage(named: "KXSFHorizontalLogo")?.cgImage else { return nil }
+        #else
+        guard let source = NSImage(named: "KXSFHorizontalLogo")?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        #endif
+        let w = source.width, h = source.height
+        guard w > 2, h > 2 else { return nil }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+
+        func peak(_ i: Int) -> Int { Int(max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2])) }
+        let darkLimit = 50, solidAt = 120, bandPasses = 3
+
+        // Flood fill near-black pixels reachable from the border.
+        var exterior = [Bool](repeating: false, count: w * h)
+        var stack = [Int]()
+        func seed(_ i: Int) {
+            if !exterior[i], peak(i) < darkLimit { exterior[i] = true; stack.append(i) }
+        }
+        for x in 0..<w { seed(x); seed((h - 1) * w + x) }
+        for y in 0..<h { seed(y * w); seed(y * w + w - 1) }
+        while let i = stack.popLast() {
+            let x = i % w, y = i / w
+            if x > 0 { seed(i - 1) }
+            if x < w - 1 { seed(i + 1) }
+            if y > 0 { seed(i - w) }
+            if y < h - 1 { seed(i + w) }
+        }
+        guard exterior.contains(true) else { return nil }
+
+        // Band of non-exterior pixels within `bandPasses` px of the exterior.
+        var band = exterior
+        for _ in 0..<bandPasses {
+            var next = band
+            for y in 0..<h {
+                for x in 0..<w {
+                    let i = y * w + x
+                    if band[i] { continue }
+                    if (x > 0 && band[i - 1]) || (x < w - 1 && band[i + 1])
+                        || (y > 0 && band[i - w]) || (y < h - 1 && band[i + w]) { next[i] = true }
+                }
+            }
+            band = next
+        }
+
+        for i in 0..<(w * h) {
+            if exterior[i] {
+                px[i * 4] = 0; px[i * 4 + 1] = 0; px[i * 4 + 2] = 0; px[i * 4 + 3] = 0
+            } else if band[i] {
+                let p = peak(i)
+                guard p < solidAt else { continue }
+                let t = Double(max(0, p - darkLimit)) / Double(solidAt - darkLimit)
+                let alpha = t * t * (3 - 2 * t)   // smoothstep
+                let cap = UInt8(min(255, alpha * 255))
+                for c in 0..<3 { px[i * 4 + c] = min(px[i * 4 + c], cap) }
+                px[i * 4 + 3] = cap
+            }
+        }
+
+        return px.withUnsafeMutableBytes { buf -> CGImage? in
+            CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )?.makeImage()
+        }
+    }
+}
+
 private struct StationPage<Content: View>: View {
     let title: String
     let eyebrow: String?
+    var showsHorizontalLogo: Bool = false
+    var enlargesHeaderLogo: Bool = false
+    /// When true the page only scrolls/bounces if its content (including dock clearance)
+    /// exceeds the viewport. Other pages keep the default always-bounce behavior.
+    var bouncesOnlyWhenScrollable: Bool = false
     @ViewBuilder let content: Content
     @Environment(\.stationBottomClearance) private var bottomClearance
+
+    private var headerText: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let eyebrow {
+                Text(eyebrow)
+                    .font(.caption.weight(.bold))
+                    .tracking(1.15)
+                    .foregroundStyle(stationYellow)
+            }
+            Text(title)
+                .font(.largeTitle.weight(.bold))
+                .foregroundStyle(.white)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Official artwork, original aspect ratio (not cropped, distorted or recolored).
+    @ViewBuilder
+    private var headerLogo: some View {
+        if enlargesHeaderLogo {
+            // iPad enlarged logo. The asset is an 851x315 JPEG with the black background baked in.
+            // `KXSFLogoCutout` removes only the near-black pixels connected to the image border
+            // (flood fill), so black lettering enclosed by the white panels is untouched, and
+            // feathers a 3px band at the boundary. The artwork wash shows through the outer black.
+            let width: CGFloat = 288
+            Group {
+                if let cutout = KXSFLogoCutout.image {
+                    Image(decorative: cutout, scale: 1)
+                        .resizable()
+                } else {
+                    Image("KXSFHorizontalLogo")
+                        .resizable()
+                }
+            }
+                .scaledToFit()
+                .frame(maxWidth: width)
+                .accessibilityLabel("KXSF")
+                .accessibilityIdentifier("kxsf-horizontal-logo")
+        } else {
+            Image("KXSFHorizontalLogo")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 200, maxHeight: 70)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("KXSF")
+                .accessibilityIdentifier("kxsf-horizontal-logo")
+        }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let eyebrow {
-                    Text(eyebrow)
-                        .font(.caption.weight(.bold))
-                        .tracking(1.15)
-                        .foregroundStyle(stationYellow)
+                if showsHorizontalLogo {
+                    // Compact header companion: title block leading, logo trailing on the same row.
+                    // Falls back to a vertical arrangement when space is narrow or text is large.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 16) {
+                            headerText
+                            Spacer(minLength: 12)
+                            headerLogo
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            headerText
+                            headerLogo
+                        }
+                    }
+                } else {
+                    headerText
                 }
-                Text(title)
-                    .font(.largeTitle.weight(.bold))
-                    .foregroundStyle(.white)
                 content
                 Spacer(minLength: bottomClearance)
             }
@@ -618,6 +843,7 @@ private struct StationPage<Content: View>: View {
             .padding(.top, 32)
             .padding(.bottom, 24)
         }
+        .scrollBounceBehavior(bouncesOnlyWhenScrollable ? .basedOnSize : .automatic)
     }
 }
 
@@ -641,8 +867,7 @@ private struct StationCard: View {
         .padding(20)
         // Same width as every other card and link in the column.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.14), lineWidth: 1) }
+        .stationSurface(cornerRadius: 24, fill: nil, stroke: 0.14)
     }
 }
 
@@ -661,7 +886,6 @@ private struct StationLinkLabel: View {
         .foregroundStyle(accent)
         .frame(maxWidth: .infinity, minHeight: 52)
         .padding(.horizontal, 16)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.12), lineWidth: 1) }
+        .stationSurface(cornerRadius: 18, fill: 0.07, stroke: 0.12, interactive: true)
     }
 }

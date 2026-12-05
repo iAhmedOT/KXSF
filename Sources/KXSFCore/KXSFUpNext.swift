@@ -46,6 +46,22 @@ public struct KXSFTimeRange: Sendable, Equatable {
 public enum KXSFTimeRangeParser {
     /// Returns nil for anything that is not an unambiguous start/end pair.
     public static func parse(_ text: String) -> KXSFTimeRange? {
+        guard let pair = resolvedEndpoints(text), pair.start != pair.end else { return nil } // zero length; do not guess 24 hours
+        return KXSFTimeRange(startMinute: pair.start, endMinute: pair.end)
+    }
+
+    /// True only for a well-formed range whose start and end resolve to the same minute, e.g.
+    /// "2:00 pm - 2:00 pm". Such text carries no usable duration; other invalid formats are false.
+    public static func hasEqualEndpoints(_ text: String) -> Bool {
+        resolvedEndpoints(text).map { $0.start == $0.end } ?? false
+    }
+
+    /// Reliable start of an equal-endpoint range (the start is stated explicitly), else nil.
+    public static func equalEndpointStart(_ text: String) -> Int? {
+        hasEqualEndpoints(text) ? parseStart(text) : nil
+    }
+
+    private static func resolvedEndpoints(_ text: String) -> (start: Int, end: Int)? {
         let normalized = text
             .replacingOccurrences(of: "\u{00A0}", with: " ")
             .replacingOccurrences(of: "\u{202F}", with: " ")
@@ -91,8 +107,7 @@ public enum KXSFTimeRangeParser {
                 start = minutes(hour: startHour, minute: startMinutePart, meridiem: endMeridiem.opposite)
             }
         }
-        guard start != end else { return nil } // zero length; do not guess 24 hours
-        return KXSFTimeRange(startMinute: start, endMinute: end)
+        return (start, end)
     }
 
     /// Start minute when the start is stated with an explicit am/pm even if the range as a
@@ -141,6 +156,21 @@ public enum KXSFTimeRangeParser {
         let hour24 = (hour % 12) + (meridiem == .pm ? 12 : 0)
         return hour24 * 60 + minute
     }
+}
+
+extension KXSFTimeRangeParser {
+    /// Display text for a raw range: unchanged, except an equal-endpoint range ("2:00 PM - 2:00 PM")
+    /// claims a zero-length slot, so only its reliable start ("2:00 PM") is shown.
+    public static func displayText(_ raw: String) -> String {
+        guard let start = equalEndpointStart(raw) else { return raw }
+        let hour = (start / 60) % 12 == 0 ? 12 : (start / 60) % 12
+        return String(format: "%d:%02d %@", hour, start % 60, start >= 720 ? "PM" : "AM")
+    }
+}
+
+extension KXSFShow {
+    /// Text safe to display for the show's time; the raw `timeRange` is never modified.
+    public var displayTimeRange: String { KXSFTimeRangeParser.displayText(timeRange) }
 }
 
 /// Station time (America/Los_Angeles).

@@ -182,6 +182,19 @@ private func schedule(_ shows: [KXSFShow]) -> KXSFSchedule {
     KXSFSchedule(sections: [KXSFScheduleSection(day: .monday, shows: shows)])
 }
 
+/// Monday 2026-11-16 11:00 station time, inside the fixtures' 10:00 am - 12:00 pm window.
+private let fixedNow = KXSFStationClock.calendar.date(
+    from: DateComponents(year: 2026, month: 11, day: 16, hour: 11))!
+
+extension NowPlayingArtworkResolver {
+    fileprivate func choice(state: PlaybackState, schedule: KXSFSchedule) -> NowPlayingArtworkChoice<Artwork> {
+        choice(state: state, schedule: schedule, now: fixedNow)
+    }
+    fileprivate func isRelevant(loadedRevision: String, state: PlaybackState, schedule: KXSFSchedule) -> Bool {
+        isRelevant(loadedRevision: loadedRevision, state: state, schedule: schedule, now: fixedNow)
+    }
+}
+
 @MainActor
 struct ArtworkCurrentShowIntegrationTests {
     @Test func staleArtworkNeverAppearsForADifferentTitleAndCurrentRunUpdates() async {

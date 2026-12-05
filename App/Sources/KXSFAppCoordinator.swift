@@ -59,36 +59,62 @@ final class KXSFAppCoordinator: ObservableObject {
             }
         )
 
+        // Player demand is separate from metadata: a state change updates refresh demand and
+        // never the reverse, so publishing `currentShow` cannot re-enter this sink.
         player.$state
-            .combineLatest(liveShow.$schedule)
-            .sink { [weak self] state, schedule in
+            .sink { [weak self] state in
                 guard let self else { return }
-                // @Published emits on willSet: use these values, never re-read
-                // `player.state` / `liveShow.schedule` here (they still hold the old value).
-                self.latestState = state
-                self.latestShow = schedule.currentShow
-                // Keep the schedule timer alive while audio is loading/playing (it may be
-                // backgrounded or in a car); drop that reason when idle/failed.
+                // @Published emits on willSet: use `state`, not `player.state`.
                 self.liveShow.setPlaybackState(state)
-                self.nowPlaying.update(state: state, schedule: schedule)
-                let show = schedule.currentShow
-                let programChanged = KXSFPlaybackSnapshot.setProgram(
-                    title: show?.name,
-                    timeRange: show?.timeRange,
-                    artworkURL: show?.artworkURL
-                )
-                if programChanged {
-                    WidgetCenter.shared.reloadTimelines(ofKind: KXSFConstants.homeWidgetKind)
-                }
-
-                // The snapshot already carries the revision when it is cached, so a cache hit
-                // needs no second update (the old extra update re-read the stale willSet state).
-                self.publishLiveActivity()
-                // Stale-download protection (cancel, newest-request token, current-URL check
-                // right before the cache store) lives in ArtworkDownloadCoordinator.
-                self.artworkDownloads.prepare(for: show?.artworkURL)
+                self.scheduleRender()
             }
             .store(in: &cancellables)
+        // Schedule and resolved show also emit on willSet. They only request a render; it runs
+        // queued on the main actor and reads settled post-change values, so a raw schedule is
+        // never paired with a stale resolved show (and a restored cache stays current == nil).
+        liveShow.$schedule
+            .dropFirst()
+            .sink { [weak self] _ in self?.scheduleRender() }
+            .store(in: &cancellables)
+        liveShow.$currentShow
+            .dropFirst()
+            .sink { [weak self] _ in self?.scheduleRender() }
+            .store(in: &cancellables)
+        render()
+    }
+
+    private var renderQueued = false
+
+    /// Coalesces change notifications into one render after the values settle.
+    private func scheduleRender() {
+        guard !renderQueued else { return }
+        renderQueued = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.renderQueued = false
+            self.render()
+        }
+    }
+
+    /// One resolved show (store.currentShow: clock-aware, nil for a saved copy) drives Now
+    /// Playing, artwork, widget and Live Activity, so they cannot disagree.
+    private func render() {
+        let state = player.state
+        let resolved = liveShow.currentShow
+        latestState = state
+        latestShow = resolved
+        nowPlaying.update(state: state, schedule: liveShow.presentedSchedule)
+        let programChanged = KXSFPlaybackSnapshot.setProgram(
+            title: resolved?.name,
+            timeRange: resolved?.displayTimeRange,
+            artworkURL: resolved?.artworkURL
+        )
+        if programChanged {
+            WidgetCenter.shared.reloadTimelines(ofKind: KXSFConstants.homeWidgetKind)
+        }
+        publishLiveActivity()
+        // Stale-download protection lives in ArtworkDownloadCoordinator.
+        artworkDownloads.prepare(for: resolved?.artworkURL)
     }
 
     /// Latest values delivered by the `$state`/`$schedule` sink (post-change values).

@@ -95,7 +95,8 @@ final class KXSFCarPlayController {
             store.$isLoading,
             store.$didFailToLoad
         )
-        .sink { [weak self] _, _, _, _ in
+        .combineLatest(store.$currentShow)
+        .sink { [weak self] _, _ in
             // @Published emits before the value lands; the scheduler renders once on the next
             // main-actor turn from the latest state.
             self?.renderScheduler.requestRender()
@@ -171,7 +172,7 @@ final class KXSFCarPlayController {
         // Chronological upcoming from KXSFUpNext; the layout applies CPListTemplate's real caps.
         let presentation = CarPlayPresentation(
             state: coordinator.player.state,
-            schedule: store.schedule,
+            schedule: store.presentedSchedule,
             isScheduleLoading: store.isLoading,
             scheduleFailed: store.didFailToLoad,
             now: Date()

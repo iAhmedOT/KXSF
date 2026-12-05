@@ -60,7 +60,8 @@ enum WatchUITestSchedule {
     static var artworkFixtureData: Data? {
         UIImage(named: "KXSFLogo")?.pngData()
     }
-    static let known = page(title: knownTitleText, marked: true, artwork: knownArtworkURL)
+    /// DEBUG fixture only: the entry carries a host so the byline and time can be verified.
+    static let known = page(title: "\(knownTitleText) with Sam Host", marked: true, artwork: knownArtworkURL)
     static let knownWithoutArtwork = page(title: knownTitleText, marked: true)
     /// Parses fine, nothing is marked and the range is unreadable, so the clock cannot
     /// place it: always "Show not listed", at any time of day.

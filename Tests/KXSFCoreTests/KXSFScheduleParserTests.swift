@@ -193,4 +193,77 @@ final class KXSFScheduleParserTests: XCTestCase {
 
         XCTAssertTrue(KXSFScheduleParser.schedule(in: html).shows.isEmpty)
     }
+
+    // MARK: Blue Lew Show source-backed correction (synthetic HTML)
+
+    private static let blueLewURL = "https://kxsf.fm/shows/the-blue-lew-show-2pm/"
+
+    private func card(_ title: String, url: String, time: String) -> String {
+        """
+        <article class="proradio-post">
+          <a class="proradio-post__header__link" href="\(url)"></a>
+          <h3 class="proradio-post__title"><a href="\(url)">\(title)</a></h3>
+          <p class="proradio-itemmetas">\(time)</p>
+        </article>
+        """
+    }
+
+    private func dayPage(_ day: String, _ cards: [String]) -> String {
+        "<h3 class=\"proradio-schedule__dayname\">\(day)</h3>" + cards.joined(separator: "\n")
+    }
+
+    private func blueLew(day: String = "Monday", url: String = KXSFScheduleParserTests.blueLewURL, time: String) -> String {
+        dayPage(day, [card("The Blue Lew Show", url: url, time: time)])
+    }
+
+    /// 2026-11-16 is a Monday in station time.
+    private func station(_ h: Int, _ m: Int) -> Date {
+        KXSFStationClock.calendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: h, minute: m))!
+    }
+
+    func test_blue_lew_monday_equal_endpoints_is_corrected_to_two_to_four() throws {
+        for raw in ["2:00 pm - 2:00 pm", " 2:00 PM  -  2:00 PM "] {
+            let show = try XCTUnwrap(KXSFScheduleParser.schedule(in: blueLew(time: raw)).shows.first)
+            XCTAssertEqual(show.timeRange, "2:00 pm - 4:00 pm", raw)
+        }
+    }
+
+    func test_blue_lew_correction_yields_when_station_publishes_any_other_value() throws {
+        for raw in ["3:00 pm - 5:00 pm", "2:00 pm - 3:00 pm", "2:00 pm - 4:00 pm", "3:00 pm - 3:00 pm", "10:00 pm - 2:00 am"] {
+            let show = try XCTUnwrap(KXSFScheduleParser.schedule(in: blueLew(time: raw)).shows.first)
+            XCTAssertEqual(show.timeRange, raw, raw)
+        }
+    }
+
+    func test_blue_lew_correction_never_applies_to_other_day_or_url() throws {
+        let otherDay = try XCTUnwrap(KXSFScheduleParser.schedule(in: blueLew(day: "Tuesday", time: "2:00 pm - 2:00 pm")).shows.first)
+        XCTAssertEqual(otherDay.timeRange, "2:00 pm - 2:00 pm")
+        for url in ["https://kxsf.fm/shows/the-blue-lew-show-2pm", "https://kxsf.fm/shows/the-blue-lew-show/",
+                    "https://kxsf.fm/shows/another-show/"] {
+            let other = try XCTUnwrap(KXSFScheduleParser.schedule(in: blueLew(url: url, time: "2:00 pm - 2:00 pm")).shows.first)
+            XCTAssertEqual(other.timeRange, "2:00 pm - 2:00 pm", url)
+        }
+        // Same name, different URL: no fuzzy name matching.
+        let renamed = dayPage("Monday", [card("Another Show", url: "https://kxsf.fm/shows/x/", time: "2:00 pm - 2:00 pm")])
+        XCTAssertEqual(KXSFScheduleParser.schedule(in: renamed).shows.first?.timeRange, "2:00 pm - 2:00 pm")
+    }
+
+    func test_corrected_blue_lew_drives_current_show_and_rewind_gap() {
+        let html = dayPage("Monday", [
+            card("The Blue Lew Show", url: Self.blueLewURL, time: "2:00 pm - 2:00 pm"),
+            card("Later Show", url: "https://kxsf.fm/shows/later-show/", time: "5:00 pm - 6:00 pm"),
+        ])
+        let schedule = KXSFScheduleParser.schedule(in: html)
+        XCTAssertEqual(schedule.currentShow(at: station(15, 0))?.name, "The Blue Lew Show")
+        XCTAssertEqual(schedule.currentShow(at: station(15, 0))?.displayTimeRange, "2:00 pm - 4:00 pm")
+        // 4-5 PM is a known gap: Rewind-eligible, and not a phantom 24-hour show.
+        let gap = station(16, 30)
+        XCTAssertNil(schedule.currentShow(at: gap))
+        XCTAssertTrue(KXSFRewindPolicy.isGenuineGap(in: schedule, at: gap))
+        XCTAssertTrue(KXSFRewindPolicy.isEligible(
+            schedule: schedule, isSavedCopy: false, liveFetchedAt: gap.addingTimeInterval(-60),
+            lastRefreshFailed: false, currentShow: nil, now: gap))
+        // End is exclusive.
+        XCTAssertNil(schedule.currentShow(at: station(16, 0)))
+    }
 }

@@ -28,6 +28,13 @@ private func monday(_ hour: Int, _ minute: Int = 0) -> Date {
     return calendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: hour, minute: minute))!
 }
 
+// Test-clock overload: pinned to Monday 11:00 station time (inside the fixtures' windows).
+extension CarPlayNowPlayingMetadata {
+    fileprivate init(state: PlaybackState, schedule: KXSFSchedule) {
+        self.init(state: state, schedule: schedule, now: monday(11))
+    }
+}
+
 private let week = makeSchedule([
     makeShow("Alpha", .monday, "10:00 am - 12:00 pm", host: "Ann", flagged: true),
     makeShow("Bravo", .monday, "12:00 pm - 2:00 pm"),

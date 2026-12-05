@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import Combine
 import KXSFCore
@@ -67,8 +68,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 openWindow: { [weak self] in self?.showMainWindow() }
             )
         )
-        store.$schedule.sink { [weak self] schedule in
-            self?.updateStatus(show: schedule.currentShow)
+        store.$currentShow.sink { [weak self] show in
+            self?.updateStatus(show: show)
         }.store(in: &subscriptions)
         // Playback demand lives with the delegate (app lifetime), not the window: loading/playing
         // keeps the schedule timer running with the window closed or menu-bar only. `sink` gets
@@ -161,6 +162,16 @@ struct MacMainView: View {
     @ObservedObject private var store: LiveShowStore
     @State private var destination: MacDestination? = .listen
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The one current-show palette for the window; sampled only when the artwork URL changes.
+    @StateObject private var washPalette = ArtworkPaletteModel(fetch: MacArtworkSampler.palette)
+
+    /// Wash drifts only on Listen with confirmed playback, an active window, Reduce Motion off.
+    private var washMotionAllowed: Bool {
+        (destination ?? .listen) == .listen && player.state.isPlaying
+            && scenePhase == .active && !reduceMotion
+    }
 
     init(delegate: MacAppDelegate) {
         self.delegate = delegate
@@ -178,7 +189,12 @@ struct MacMainView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             ZStack {
-                MacPalette.canvas.ignoresSafeArea()
+                MacArtworkWash(
+                    colors: washPalette.colors,
+                    isAnimating: washMotionAllowed,
+                    animatesChanges: !reduceMotion
+                )
+                .ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         switch destination ?? .listen {
@@ -201,14 +217,105 @@ struct MacMainView: View {
             delegate.openMainWindowAction = { openWindow(id: MacWindowID.main) }
             await store.refresh()
         }
+        // Sampling happens only when the current show's artwork URL changes (never per frame).
+        .task(id: store.currentShow?.artworkURL) {
+            washPalette.setArtwork(store.currentShow?.artworkURL)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // No-op unless the last attempt for this URL failed (then it retries once).
+            if phase == .active { washPalette.setArtwork(store.currentShow?.artworkURL) }
+        }
+    }
+}
+
+/// Source-local twin of `KXSFLogoCutout` (StationPages.swift), which the Mac target does not
+/// compile. Identical algorithm: near-black pixels connected to the border become transparent,
+/// with a 3px feathered band; enclosed black lettering stays opaque.
+private enum MacLogoCutout {
+    static let image: CGImage? = make()
+
+    private static func make() -> CGImage? {
+        guard let source = NSImage(named: "KXSFHorizontalLogo")?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let w = source.width, h = source.height
+        guard w > 2, h > 2 else { return nil }
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+
+        func peak(_ i: Int) -> Int { Int(max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2])) }
+        let darkLimit = 50, solidAt = 120, bandPasses = 3
+
+        var exterior = [Bool](repeating: false, count: w * h)
+        var stack = [Int]()
+        func seed(_ i: Int) {
+            if !exterior[i], peak(i) < darkLimit { exterior[i] = true; stack.append(i) }
+        }
+        for x in 0..<w { seed(x); seed((h - 1) * w + x) }
+        for y in 0..<h { seed(y * w); seed(y * w + w - 1) }
+        while let i = stack.popLast() {
+            let x = i % w, y = i / w
+            if x > 0 { seed(i - 1) }
+            if x < w - 1 { seed(i + 1) }
+            if y > 0 { seed(i - w) }
+            if y < h - 1 { seed(i + w) }
+        }
+        guard exterior.contains(true) else { return nil }
+
+        var band = exterior
+        for _ in 0..<bandPasses {
+            var next = band
+            for y in 0..<h {
+                for x in 0..<w {
+                    let i = y * w + x
+                    if band[i] { continue }
+                    if (x > 0 && band[i - 1]) || (x < w - 1 && band[i + 1])
+                        || (y > 0 && band[i - w]) || (y < h - 1 && band[i + w]) { next[i] = true }
+                }
+            }
+            band = next
+        }
+
+        for i in 0..<(w * h) {
+            if exterior[i] {
+                px[i * 4] = 0; px[i * 4 + 1] = 0; px[i * 4 + 2] = 0; px[i * 4 + 3] = 0
+            } else if band[i] {
+                let p = peak(i)
+                guard p < solidAt else { continue }
+                let t = Double(max(0, p - darkLimit)) / Double(solidAt - darkLimit)
+                let alpha = t * t * (3 - 2 * t)
+                let cap = UInt8(min(255, alpha * 255))
+                for c in 0..<3 { px[i * 4 + c] = min(px[i * 4 + c], cap) }
+                px[i * 4 + 3] = cap
+            }
+        }
+
+        return px.withUnsafeMutableBytes { buf -> CGImage? in
+            CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )?.makeImage()
+        }
     }
 }
 
 private struct MacPageHeader: View {
     let eyebrow: String
     let title: String
+    /// Listen only: compact horizontal KXSF logo, trailing on the title row (same artwork,
+    /// scale and position as the iPad/Duo Listen header). Falls back to stacked when narrow.
+    var showsHorizontalLogo: Bool = false
 
-    var body: some View {
+    private var headerText: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(eyebrow)
                 .font(.caption.weight(.bold))
@@ -218,6 +325,151 @@ private struct MacPageHeader: View {
                 .font(.largeTitle.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Same large transparent cutout treatment as the iPad/Duo-inner header (max 288pt wide,
+    /// aspect preserved, shrinks on narrow windows).
+    private var headerLogo: some View {
+        Group {
+            if let cutout = MacLogoCutout.image {
+                Image(decorative: cutout, scale: 1).resizable()
+            } else {
+                Image("KXSFHorizontalLogo").resizable()
+            }
+        }
+        .scaledToFit()
+        .frame(maxWidth: 288)
+        .accessibilityLabel("KXSF")
+        .accessibilityIdentifier("kxsf-horizontal-logo")
+    }
+
+    var body: some View {
+        if showsHorizontalLogo {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 16) {
+                    headerText
+                    Spacer(minLength: 12)
+                    headerLogo
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    headerText
+                    headerLogo
+                }
+            }
+        } else {
+            headerText
+        }
+    }
+}
+
+// MARK: Artwork wash
+
+/// Downloads and downsamples the current show's artwork off the main thread (HTTPS only, 200,
+/// size-capped) and extracts the palette with `ArtworkPalette`. Any failure returns `[]`, which
+/// leaves the plain dark canvas (nothing invented). Source-local twin of the iOS sampler, since
+/// the Mac target does not compile `ListenView.swift`.
+private enum MacArtworkSampler {
+    private static let sampleSide = 32
+
+    nonisolated static func palette(for url: URL) async -> [ArtworkRGB] {
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpShouldHandleCookies = false
+        guard
+            let (data, response) = try? await URLSession.shared.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            data.count <= 2_000_000,
+            !Task.isCancelled
+        else { return [] }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: sampleSide,
+        ]
+        guard
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return [] }
+
+        let width = thumbnail.width, height = thumbnail.height
+        guard width > 0, height > 0 else { return [] }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(thumbnail, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn, !Task.isCancelled else { return [] }
+        return ArtworkPalette.extract(rgba: pixels, width: width, height: height)
+    }
+}
+
+/// Artwork-colour wash behind every window page. `isAnimating` is true only for Listen while
+/// playback is confirmed, the window is active and Reduce Motion is off; otherwise a static
+/// phase-0 render with no timeline. No colours means the plain dark canvas.
+private struct MacArtworkWash: View {
+    let colors: [ArtworkRGB]
+    let isAnimating: Bool
+    let animatesChanges: Bool
+
+    var body: some View {
+        ZStack {
+            MacPalette.canvas
+            GeometryReader { proxy in
+                Group {
+                    if isAnimating {
+                        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                            blobs(size: proxy.size, t: timeline.date.timeIntervalSinceReferenceDate)
+                        }
+                    } else {
+                        blobs(size: proxy.size, t: 0)
+                    }
+                }
+                .compositingGroup()
+            }
+            .opacity(colors.isEmpty ? 0 : 1)
+            .animation(animatesChanges ? .easeInOut(duration: 1.4) : nil, value: colors)
+            // Keeps dense content and white text readable over the brightest colours.
+            Color.black.opacity(0.3)
+            LinearGradient(colors: [.clear, .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func blobs(size: CGSize, t: Double) -> some View {
+        let w = size.width, h = size.height
+        // Same four-field renderer as KXSFArtworkGradientBackground (iPhone/iPad/Duo).
+        let baseRadius = max(w, h) * 0.32
+        let palette = Array(colors.prefix(3))
+        return ZStack {
+            ForEach(0..<GradientMotion.blobCount, id: \.self) { index in
+                if let style = GradientMotion.style(index: index, paletteCount: palette.count) {
+                    let color = palette[style.colorIndex]
+                    let c = GradientMotion.center(index: index, time: t)
+                    let base = Color(red: color.red * style.tone,
+                                     green: color.green * style.tone,
+                                     blue: color.blue * style.tone)
+                    let radius = baseRadius * style.radiusScale * GradientMotion.swell(index: index, time: t)
+                    Circle()
+                        .fill(RadialGradient(
+                            stops: GradientMotion.falloff.map {
+                                .init(color: base.opacity(style.opacity * $0.alpha), location: $0.location)
+                            },
+                            center: .center, startRadius: 0, endRadius: radius
+                        ))
+                        .frame(width: radius * 2, height: radius * 2)
+                        .position(x: c.x * w, y: c.y * h)
+                }
+            }
+        }
+        .frame(width: w, height: h)
     }
 }
 
@@ -230,7 +482,7 @@ private struct MacListenPage: View {
     @State private var expandedDay: KXSFWeekday?
 
     var body: some View {
-        MacPageHeader(eyebrow: "LIVE RADIO & WEEKLY SCHEDULE", title: "Listen")
+        MacPageHeader(eyebrow: "LIVE RADIO & WEEKLY SCHEDULE", title: "Listen", showsHorizontalLogo: true)
         MacListenCard(session: delegate.session, player: player, store: store)
         scheduleSurface
             .task {
@@ -385,14 +637,14 @@ private struct MacListenCard: View {
                         if let host = show.hostName {
                             Text("with \(host)").font(.subheadline).foregroundStyle(.white.opacity(0.72))
                         }
-                        Text(show.timeRange)
+                        Text(show.displayTimeRange)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(MacPalette.yellow)
                     }
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.timeRange)")
+            .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.displayTimeRange)")
             .accessibilityIdentifier("on-air-now-card")
         } else {
             HStack(spacing: 14) {
@@ -713,7 +965,7 @@ struct MacPlayerPanel: View {
             Text(store.currentShow?.name ?? "San Francisco Community Radio")
                 .font(.title3.bold()).multilineTextAlignment(.center)
             if let host = store.currentShow?.hostName { Text("with \(host)").foregroundStyle(.secondary) }
-            if let time = store.currentShow?.timeRange { Text(time).font(.caption) }
+            if let time = store.currentShow?.displayTimeRange { Text(time).font(.caption) }
             Button { session.togglePlayback() } label: {
                 Label(player.state == .loading ? "Cancel connection" : player.state.isPlaying ? "Pause" : "Listen live", systemImage: player.state == .loading ? "xmark" : player.state.isPlaying ? "pause.fill" : "play.fill")
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -734,7 +986,7 @@ struct MacPlayerPanel: View {
                             Link(destination: show.detailURL) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(show.name).fontWeight(.semibold)
-                                    Text(show.timeRange).font(.caption).foregroundStyle(.secondary)
+                                    Text(show.displayTimeRange).font(.caption).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }

@@ -14,6 +14,32 @@ private func schedule(_ shows: KXSFShow...) -> KXSFSchedule {
     KXSFSchedule(sections: [KXSFScheduleSection(day: .monday, shows: shows)])
 }
 
+/// Monday 2026-11-16 11:00 station time, inside the fixtures' 10:00 am - 12:00 pm window.
+private let fixedNow: Date = {
+    var calendar = KXSFStationClock.calendar
+    calendar.timeZone = KXSFStationClock.calendar.timeZone
+    return calendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 11))!
+}()
+
+// Test-clock overloads: same calls as before, pinned to the fixtures' Monday 11:00.
+extension NowPlayingArtworkResolver {
+    fileprivate func choice(state: PlaybackState, schedule: KXSFSchedule) -> NowPlayingArtworkChoice<Artwork> {
+        choice(state: state, schedule: schedule, now: fixedNow)
+    }
+    fileprivate func isRelevant(loadedRevision: String, state: PlaybackState, schedule: KXSFSchedule) -> Bool {
+        isRelevant(loadedRevision: loadedRevision, state: state, schedule: schedule, now: fixedNow)
+    }
+    fileprivate static func expectedRevision(schedule: KXSFSchedule) -> String? {
+        expectedRevision(schedule: schedule, now: fixedNow)
+    }
+}
+
+extension CarPlayNowPlayingMetadata {
+    fileprivate init(state: PlaybackState, schedule: KXSFSchedule) {
+        self.init(state: state, schedule: schedule, now: fixedNow)
+    }
+}
+
 private let artA = "https://kxsf.fm/a.jpg"
 private let artB = "https://kxsf.fm/b.jpg"
 

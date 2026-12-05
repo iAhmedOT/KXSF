@@ -31,7 +31,7 @@
 		903830FBC6B3C310CEA6388F /* KXSFDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64207963055E01C25EF4707A /* KXSFDesignSystem.swift */; };
 		9D493834B5F16134BEDFA290 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5B72F7755AE9FD0220E149BC /* PrivacyInfo.xcprivacy */; };
 		A70637F66608D4777BA6009B /* KXSFArtworkRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15FB377FD9313CD9D2DC37AD /* KXSFArtworkRepository.swift */; };
-		B51CFF1E84E1BA4F8DBDE64A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 85D80152DC1B02901E72759D /* Assets.xcassets */; };
+		B51CFF1E84E1BA4F8DBDE64A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2A5000000000000000000F1 /* Assets.xcassets */; };
 		B6C80587F4A18E3E625AF14F /* AudioPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4B0FC982F5DECE6D29FAD0 /* AudioPlayerService.swift */; };
 		C2942660DE1A43B7CC99596E /* KXSFCore in Frameworks */ = {isa = PBXBuildFile; productRef = 11CF21B61F3CCB7BEBD744BD /* KXSFCore */; };
 		C2A1000000000000000000B1 /* KXSFCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A1000000000000000000A1 /* KXSFCarPlaySceneDelegate.swift */; };
@@ -150,6 +150,7 @@
 		7DE72F091E122B8E3C466CC5 /* KXSFLiveActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFLiveActivityManager.swift; sourceTree = "<group>"; };
 		7F24F707666D23E9B5055F22 /* KXSFApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFApp.swift; sourceTree = "<group>"; };
 		85D80152DC1B02901E72759D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C2A5000000000000000000F1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Icons/Mac/Assets.xcassets; sourceTree = "<group>"; };
 		8F2697B9FE8AA61FB1D7C2CE /* LaunchSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchSplashView.swift; sourceTree = "<group>"; };
 		96608C982D25B205576291AC /* KXSFUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFUITests.swift; sourceTree = "<group>"; };
 		AAFB0D09C0BE51F63D3F92A6 /* KXSFLiveActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KXSFLiveActivities.swift; sourceTree = "<group>"; };
@@ -366,6 +367,7 @@
 			isa = PBXGroup;
 			children = (
 				85D80152DC1B02901E72759D /* Assets.xcassets */,
+				C2A5000000000000000000F1 /* Assets.xcassets */,
 				5B72F7755AE9FD0220E149BC /* PrivacyInfo.xcprivacy */,
 			);
 			path = App;
@@ -840,7 +842,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -918,7 +920,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

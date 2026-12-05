@@ -31,22 +31,55 @@ public enum WatchShowStatus: Equatable, Sendable {
     }
 }
 
-/// What the watch status card shows: the current show's name and its own official artwork,
-/// nothing else (no host, time range or status wording). `artworkURL` is non-nil only for an
-/// identified on-air show whose schedule entry carried artwork; otherwise the view shows a
-/// neutral placeholder, never a made-up show image.
+/// What the watch status card shows: the current show's name, its own official artwork and,
+/// when the official schedule supplies them, its host and time range. `artworkURL`, `hostName`
+/// and `timeRange` are non-nil only for an identified on-air show; otherwise the view shows a
+/// neutral placeholder, never a made-up show image, host or time.
 public struct WatchShowPresentation: Equatable, Sendable {
     public let status: WatchShowStatus
     public let artworkURL: URL?
+    /// Host from the schedule entry, trimmed, and nil when blank or already part of the title.
+    public let hostName: String?
+    /// Official time range text, trimmed; nil when blank.
+    public let timeRange: String?
 
-    public init(status: WatchShowStatus, artworkURL: URL? = nil) {
+    public init(status: WatchShowStatus, artworkURL: URL? = nil, hostName: String? = nil, timeRange: String? = nil) {
         self.status = status
-        // Artwork only ever belongs to an identified show.
-        if case .onAir = status { self.artworkURL = artworkURL } else { self.artworkURL = nil }
+        // Artwork and metadata only ever belong to an identified show.
+        guard case .onAir(let name) = status else {
+            self.artworkURL = nil
+            self.hostName = nil
+            self.timeRange = nil
+            return
+        }
+        self.artworkURL = artworkURL
+        let host = hostName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.hostName = (host?.isEmpty ?? true)
+            ? nil
+            : KXSFHTMLText.preferredHostName(showTitle: name, candidateHost: host)
+        let time = timeRange.map { KXSFTimeRangeParser.displayText($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        self.timeRange = (time?.isEmpty ?? true) ? nil : time
     }
 
     public init(show: KXSFShow) {
-        self.init(status: .onAir(show.name), artworkURL: show.artworkURL)
+        self.init(status: .onAir(show.name), artworkURL: show.artworkURL,
+                  hostName: show.hostName, timeRange: show.timeRange)
+    }
+
+    /// Byline text ("with <host>") or nil.
+    public var bylineText: String? { hostName.map { "with \($0)" } }
+
+    /// Host and time for the card, only while the card is showing this show's verified
+    /// artwork + title pair. The station fallback never carries show metadata.
+    public func metadata(for card: WatchCardContent) -> (hostName: String?, timeRange: String?) {
+        guard case .show = card else { return (nil, nil) }
+        return (hostName, timeRange)
+    }
+
+    /// Spoken metadata, e.g. "with Sam Host, 6 to 10 AM"; empty when none.
+    public func metadataAccessibilityLabel(for card: WatchCardContent) -> String {
+        let meta = metadata(for: card)
+        return [meta.hostName.map { "with \($0)" }, meta.timeRange].compactMap { $0 }.joined(separator: ", ")
     }
 
     public static let loading = WatchShowPresentation(status: .loading)
@@ -147,8 +180,19 @@ public final class WatchArtworkModel {
 
     /// Starts loading for `url` (nil resets to the final fallback). A change of URL drops
     /// the previous image immediately, so another show's artwork is never kept.
+    ///
+    /// The load runs in a task owned by this model, so cancelling a caller never cancels or
+    /// strands it. Repeating the URL already loading (or loaded) joins that load instead of
+    /// restarting it; a failed URL is retried. Only the newest request may publish a result.
     public func setURL(_ newURL: URL?) async {
-        if newURL == url, newURL == nil || load != .failed { return }
+        if newURL == url, newURL == nil || load != .failed {
+            await inFlight?.value
+            return
+        }
+        inFlight?.cancel()
+        inFlight = nil
+        generation += 1
+        let token = generation
         url = newURL
         data = nil
         guard let target = newURL else {
@@ -158,25 +202,28 @@ public final class WatchArtworkModel {
         }
         load = .loading
         onChange?()
-        do {
-            let bytes = try await fetch(target)
-            try Task.checkCancellation()
-            guard url == target else { return }
-            if canDecode(bytes) {
-                data = bytes
-                load = .loaded
+        let fetch = fetch
+        let canDecode = canDecode
+        let task = Task { [weak self] in
+            var bytes: Data?
+            var failed = false
+            do { bytes = try await fetch(target) } catch { failed = true }
+            guard let self, self.generation == token else { return }
+            self.inFlight = nil
+            if !failed, let bytes, canDecode(bytes) {
+                self.data = bytes
+                self.load = .loaded
             } else {
-                load = .failed
+                self.load = .failed
             }
-        } catch is CancellationError {
-            if url == target { url = nil; load = .loading }
-            return
-        } catch {
-            guard url == target else { return }
-            load = .failed
+            self.onChange?()
         }
-        onChange?()
+        inFlight = task
+        await task.value
     }
+
+    private var generation = 0
+    private var inFlight: Task<Void, Never>?
 }
 
 public enum WatchCurrentShowResolver {
@@ -213,15 +260,68 @@ public enum WatchCurrentShowResolver {
 
     static func presentation(in schedule: KXSFSchedule, at date: Date) -> WatchShowPresentation {
         guard !schedule.shows.isEmpty else { return .unavailable }
-        if schedule.shows.contains(where: \.isNowPlaying) {
-            guard let show = schedule.currentShow, !show.name.isEmpty else { return .notListed }
-            return WatchShowPresentation(show: show)
+        if let show = selectedShow(in: schedule, at: date) { return WatchShowPresentation(show: show) }
+        return .notListed
+    }
+
+    /// The show `presentation(in:at:)` identifies, or nil when none is identified.
+    public static func selectedShow(in schedule: KXSFSchedule, at date: Date) -> KXSFShow? {
+        guard !schedule.shows.isEmpty else { return nil }
+        let marked = schedule.shows.filter(\.isNowPlaying)
+        if let first = marked.first {
+            // A marker whose own range is equal-endpoint ("2 PM - 2 PM") is only as trustworthy as
+            // the site's cache. Such a marker yields to a different show the official clock
+            // places on air unambiguously.
+            let trusted = marked.filter { !KXSFTimeRangeParser.hasEqualEndpoints($0.timeRange) }
+            // A marker with a fully readable range is stale when none of its occurrences (today's,
+            // or yesterday's overnight one; start inclusive, end exclusive) contains `date`. Then
+            // the marker is dropped and only a single unambiguous clock match may replace it, else
+            // there is no program. Unreadable/start-only ranges cannot prove staleness and keep
+            // the marker; so does a same-day marker whose start is still ahead.
+            if let live = trusted.first(where: { !markerIsStale($0, at: date) }) {
+                return live.name.isEmpty ? nil : live
+            }
+            let marker = trusted.isEmpty ? first : nil
+            if let occurrence = KXSFUpNext.unambiguousCurrentOccurrence(in: schedule, at: date),
+               !occurrence.show.name.isEmpty,
+               !(marker.map { occurrence.show.day == $0.day && occurrence.show.id == $0.id } ?? false) {
+                return occurrence.show
+            }
+            guard let marker else { return nil }
+            return marker.name.isEmpty ? nil : marker
         }
         if let occurrence = KXSFUpNext.unambiguousCurrentOccurrence(in: schedule, at: date),
            !occurrence.show.name.isEmpty {
-            return WatchShowPresentation(show: occurrence.show)
+            return occurrence.show
         }
-        return .notListed
+        return nil
+    }
+
+    /// True only when `show` has a fully readable range and no occurrence of it (today's, or
+    /// yesterday's overnight one) contains `date`, and it is not a same-day show still to start.
+    /// Station calendar and wall-clock resolution, so DST nights and weekday rollover are exact.
+    static func markerIsStale(_ show: KXSFShow, at date: Date) -> Bool {
+        guard let range = KXSFTimeRangeParser.parse(show.timeRange) else { return false }
+        let calendar = KXSFStationClock.calendar
+        let today = calendar.startOfDay(for: date)
+        func wall(_ day: Date, _ minute: Int, plusDays: Int) -> Date? {
+            guard let base = calendar.date(byAdding: .day, value: plusDays, to: day) else { return nil }
+            var parts = calendar.dateComponents([.year, .month, .day], from: base)
+            parts.hour = minute / 60
+            parts.minute = minute % 60
+            return calendar.date(from: parts)
+        }
+        var startsLaterToday = false
+        for offset in [-1, 0] {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  KXSFStationClock.weekday(of: day) == show.day,
+                  let start = wall(day, range.startMinute, plusDays: 0),
+                  let end = wall(day, range.endMinute, plusDays: range.crossesMidnight ? 1 : 0),
+                  end > start else { continue }
+            if start <= date && date < end { return false }
+            if offset == 0 && start > date { startsLaterToday = true }
+        }
+        return !startsLaterToday
     }
 
     /// Why `status(inScheduleHTML:at:)` answered what it did, as counts and flags only (no
@@ -252,6 +352,48 @@ public enum WatchCurrentShowResolver {
             stationWeekday: KXSFStationClock.weekday(of: date),
             result: presentation.status
         )
+    }
+}
+
+extension KXSFSchedule {
+    /// The current show using the same rule as the watch: the site's "now playing" entry, or,
+    /// only when the page has no marker at all, the single show the official clock places on
+    /// air. Never guesses on overlaps or unreadable ranges, and never invents host/artwork.
+    public func currentShow(at date: Date) -> KXSFShow? {
+        WatchCurrentShowResolver.selectedShow(in: self, at: date)
+    }
+
+    /// Like `currentShow` (the site's marker, no clock fallback when nothing is marked), except
+    /// that a marker with an equal-endpoint range ("2 PM - 2 PM") yields to a different show the
+    /// official clock places on air unambiguously. Use for surfaces that read the marker.
+    public func markedShow(at date: Date) -> KXSFShow? {
+        shows.contains(where: \.isNowPlaying) ? currentShow(at: date) : nil
+    }
+
+    /// A copy whose only "now playing" flag is on `show` (matched by weekday and detail URL), or
+    /// no flag at all when `show` is nil. Surfaces that read the marker (`markedShow`: Now
+    /// Playing, CarPlay, artwork, Live Activity, Mac) then agree with the one resolved show,
+    /// including a clock-resolved show on a page with no marker, and show nothing for a saved
+    /// copy. No metadata is added or changed.
+    public func presenting(_ show: KXSFShow?) -> KXSFSchedule {
+        KXSFSchedule(sections: sections.map { section in
+            KXSFScheduleSection(day: section.day, shows: section.shows.map { entry in
+                let flagged = show.map { $0.day == entry.day && $0.id == entry.id } ?? false
+                guard entry.isNowPlaying != flagged else { return entry }
+                return KXSFShow(day: entry.day, name: entry.name, timeRange: entry.timeRange,
+                                detailURL: entry.detailURL, artworkURL: entry.artworkURL,
+                                hostName: entry.hostName, isNowPlaying: flagged)
+            })
+        })
+    }
+
+    /// When the resolved current show should next be re-evaluated purely from the clock: the next
+    /// known show start/end (no network needed), never later than `ScheduleRefreshPlanner.fallbackInterval`
+    /// and never sooner than `minimumSleep`, so it can neither stall nor spin.
+    public func nextPresentationCheck(after date: Date) -> Date {
+        let cap = date.addingTimeInterval(ScheduleRefreshPlanner.fallbackInterval)
+        let boundary = ScheduleRefreshPlanner.nextBoundary(in: self, after: date) ?? cap
+        return max(min(boundary, cap), date.addingTimeInterval(ScheduleRefreshPlanner.minimumSleep))
     }
 }
 
@@ -289,14 +431,94 @@ public final class WatchCurrentShowModel {
     private let parse: @Sendable (String) -> KXSFSchedule
     private var isRefreshing = false
 
+    /// Optional detail-page fetch used only to learn the current show's host when the schedule
+    /// entry has none. nil (the default) means no enrichment and no extra requests.
+    private let fetchDetailHTML: (@Sendable (URL) async throws -> String)?
+    /// Minimum wait before asking again about a detail page that failed or had no host.
+    private let retryInterval: TimeInterval
+
+    /// Detail page of the currently identified show (only while on air).
+    private var currentDetailURL: URL?
+    /// Single-entry cache for the current show's detail page. `host` nil = failed or no host.
+    private var lookup: (url: URL, host: String?, at: Date)?
+    private var enrichmentTask: Task<Void, Never>?
+    private var enrichmentToken = 0
+
     public init(
         fetchHTML: @escaping @Sendable () async throws -> String,
         now: @escaping @Sendable () -> Date = { Date() },
-        parse: @escaping @Sendable (String) -> KXSFSchedule = { KXSFScheduleParser.schedule(in: $0) }
+        parse: @escaping @Sendable (String) -> KXSFSchedule = { KXSFScheduleParser.schedule(in: $0) },
+        fetchDetailHTML: (@Sendable (URL) async throws -> String)? = nil,
+        retryInterval: TimeInterval = 30 * 60
     ) {
         self.fetchHTML = fetchHTML
         self.now = now
         self.parse = parse
+        self.fetchDetailHTML = fetchDetailHTML
+        self.retryInterval = retryInterval
+    }
+
+    /// Waits for any in-flight host lookup (used by tests).
+    public func waitForHostEnrichment() async {
+        await enrichmentTask?.value
+    }
+
+    private func cancelEnrichment() {
+        enrichmentTask?.cancel()
+        enrichmentTask = nil
+        enrichmentToken += 1
+    }
+
+    /// Publishes a freshly resolved presentation, keeping a host already learned for the same
+    /// show, and starts a lookup only when the host is unknown.
+    private func publish(_ resolved: WatchShowPresentation, detailURL: URL?) {
+        let sameShow = resolved.status == presentation.status && detailURL == currentDetailURL
+        var next = resolved
+        if case .onAir = resolved.status, resolved.hostName == nil,
+           let detailURL, let lookup, lookup.url == detailURL, let host = lookup.host {
+            next = Self.withHost(host, on: resolved)
+        }
+        if !sameShow || next.hostName != nil { cancelEnrichment() }
+        currentDetailURL = detailURL
+        presentation = next
+        if case .onAir = next.status { startEnrichmentIfNeeded(for: next, detailURL: detailURL) }
+    }
+
+    private static func withHost(_ host: String, on base: WatchShowPresentation) -> WatchShowPresentation {
+        WatchShowPresentation(status: base.status, artworkURL: base.artworkURL,
+                              hostName: host, timeRange: base.timeRange)
+    }
+
+    private func startEnrichmentIfNeeded(for base: WatchShowPresentation, detailURL: URL?) {
+        guard let fetchDetailHTML, base.hostName == nil, let url = detailURL,
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false
+        else { return }
+        let current = now()
+        if let lookup, lookup.url == url, current.timeIntervalSince(lookup.at) < retryInterval { return }
+        // A lookup for this same show is already running.
+        if enrichmentTask != nil { return }
+        enrichmentToken += 1
+        let token = enrichmentToken
+        enrichmentTask = Task { [weak self] in
+            var host: String?
+            do {
+                let html = try await fetchDetailHTML(url)
+                try Task.checkCancellation()
+                host = KXSFShowDetailParser.hostName(in: html)
+            } catch is CancellationError {
+                return
+            } catch {
+                host = nil
+            }
+            guard let self, !Task.isCancelled, token == self.enrichmentToken,
+                  self.currentDetailURL == url, self.presentation.status == base.status
+            else { return }
+            self.enrichmentTask = nil
+            self.lookup = (url, host, self.now())
+            if let host, self.presentation.hostName == nil {
+                self.presentation = Self.withHost(host, on: self.presentation)
+            }
+        }
     }
 
     /// Fetches the schedule. A failure replaces any earlier show with `unavailable`;
@@ -314,16 +536,22 @@ public final class WatchCurrentShowModel {
             let date = now()
             // One parse, off the main actor; both results come from the same parsed schedule.
             let parse = parse
-            let resolved = await Task.detached {
-                WatchCurrentShowResolver.resolution(in: parse(html), at: date)
+            let resolved = await Task.detached { () -> (WatchShowPresentation, WatchScheduleDiagnosis, URL?) in
+                let schedule = parse(html)
+                let result = WatchCurrentShowResolver.resolution(in: schedule, at: date)
+                let url = WatchCurrentShowResolver.selectedShow(in: schedule, at: date)?.detailURL
+                return (result.presentation, result.diagnosis, url)
             }.value
-            lastDiagnosis = resolved.diagnosis
-            presentation = resolved.presentation
+            try Task.checkCancellation()
+            lastDiagnosis = resolved.1
+            publish(resolved.0, detailURL: resolved.2)
         } catch is CancellationError {
             return
         } catch let error as URLError where error.code == .cancelled {
             return
         } catch {
+            cancelEnrichment()
+            currentDetailURL = nil
             presentation = .unavailable
         }
     }

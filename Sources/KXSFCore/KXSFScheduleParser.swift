@@ -155,12 +155,33 @@ public enum KXSFScheduleParser {
         return KXSFShow(
             day: day,
             name: identity.title,
-            timeRange: timeRange,
+            timeRange: correctedTimeRange(timeRange, day: day, detailURL: detailURL),
             detailURL: detailURL,
             artworkURL: artworkURL,
             hostName: identity.embeddedHostName,
             isNowPlaying: article.range(of: "now playing", options: [.caseInsensitive, .diacriticInsensitive]) != nil
         )
+    }
+
+    /// Documented, source-backed correction for ONE known website data error (checked 2026-12-05).
+    ///
+    /// kxsf.fm lists Monday "The Blue Lew Show" (`/shows/the-blue-lew-show-2pm/`) as
+    /// "2:00 pm - 2:00 pm", while the station's public Spinitron calendar lists it Mondays
+    /// 14:00-16:00 (America/Los_Angeles). Applied here, at the single parse boundary, so Listen,
+    /// Rewind, Shows, Watch, CarPlay and the saved cache all see the same corrected schedule.
+    ///
+    /// Strictly guarded: exact detail URL, Monday, and the exact malformed text (case and
+    /// whitespace tolerant). Any other value from the website, including a valid change, is left
+    /// untouched, so the app follows the site the moment it changes. No network, no fuzzy names.
+    private static let blueLewDetailURL = "https://kxsf.fm/shows/the-blue-lew-show-2pm/"
+    private static let blueLewMalformedCompact = "2:00pm-2:00pm"
+    private static let blueLewCorrectedRange = "2:00 pm - 4:00 pm"
+
+    /// Shared by the parser and by saved-schedule restore so both apply exactly one rule.
+    static func correctedTimeRange(_ timeRange: String, day: KXSFWeekday, detailURL: URL) -> String {
+        guard day == .monday, detailURL.absoluteString == blueLewDetailURL else { return timeRange }
+        let compact = timeRange.lowercased().filter { !$0.isWhitespace }
+        return compact == blueLewMalformedCompact ? blueLewCorrectedRange : timeRange
     }
 
     private static func markers(in html: String) -> [(offset: Int, day: KXSFWeekday)] {

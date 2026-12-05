@@ -64,7 +64,7 @@ public struct CarPlayPresentation: Equatable, Sendable {
             errorMessage = "Stream unavailable. Try again."
         }
 
-        currentShow = schedule.currentShow.map { show in
+        currentShow = schedule.markedShow(at: now).map { show in
             ShowLine(title: show.name, detail: Self.detail(for: show), artworkURL: show.artworkURL)
         }
 
@@ -94,7 +94,7 @@ public struct CarPlayPresentation: Equatable, Sendable {
 
     private static func detail(for show: KXSFShow, dayLabel: String? = nil) -> String {
         // Missing pieces are omitted, never invented.
-        [dayLabel, show.hostName.map { "with \($0)" }, show.timeRange]
+        [dayLabel, show.hostName.map { "with \($0)" }, show.displayTimeRange]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
@@ -275,8 +275,8 @@ public struct CarPlayNowPlayingMetadata: Equatable, Sendable {
     public let isLiveStream: Bool
     public let playbackRate: Double
 
-    public init(state: PlaybackState, schedule: KXSFSchedule) {
-        let show = schedule.currentShow
+    public init(state: PlaybackState, schedule: KXSFSchedule, now: Date = Date()) {
+        let show = schedule.markedShow(at: now)
         title = show?.name ?? "KXSF Live"
         // A blank host is treated as missing; the fallback is the station name, never a person.
         let host = show?.hostName?.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// The watch UI is the iPhone Listen tab without the logo, adapted to a small screen: one
-/// card (ultra-thin material, subtle border) holding only the current show's artwork and
+/// card (glass, with a material fallback) over an artwork-derived background, holding only the current show's artwork and
 /// title, and one circular player (`ListenView.playbackControl`). No labels, no eyebrow, no
 /// navigation, and no metadata beyond the show.
 struct WatchRadioView: View {
@@ -24,40 +24,50 @@ struct WatchRadioView: View {
     // Same values as KXSFColors in App/Shared/KXSFDesignSystem.swift (not compiled into the watch target).
     private static let signalRed = Color(red: 0.71, green: 0.11, blue: 0.14)
     private static let signalYellow = Color(red: 0.95, green: 0.77, blue: 0.10)
+    /// Muted gray for the host byline (white at 72%, as on iPhone).
+    private static let mutedGray = Color.white.opacity(0.72)
 
-    /// iOS Listen uses a 108pt circle. On the watch it takes ~62% of the available width
-    /// (108pt on the largest cases, smaller on narrow ones), never above 108 and never
-    /// below the 44pt touch minimum.
-    private static func buttonDiameter(forWidth width: CGFloat) -> CGFloat {
-        min(max(width * 0.62, 44), 108)
+    /// Adaptive vertical budget. The GeometryReader height is the safe-area viewport (the
+    /// system top area is already excluded). From it we subtract the measured text block (and
+    /// error message), the fixed gaps and a small reserve for the button shadow; what remains is
+    /// shared between artwork and button. The button takes ~45% (44-72pt); artwork gets the rest
+    /// (up to 96pt). When space is tight the artwork shrinks first (down to 30pt) while the
+    /// button stays >= 44pt; if even that does not fit, the content scrolls.
+    /// Layout: one row with the artwork at the left and the play button at the right (same
+    /// size), the title + host centered below. Both squares share one size, 64-76pt, limited by
+    /// the viewport width (two squares + the row gap + side margins) and by the height left
+    /// after the text. If even 64pt does not fit vertically, the content scrolls.
+    private static let maximumSide: CGFloat = 76
+    private static let minimumSide: CGFloat = 64
+    /// Gap between artwork and button (8-12pt, wider on larger watches).
+    private static let minimumRowSpacing: CGFloat = 8
+    private static let maximumRowSpacing: CGFloat = 12
+    /// Gap between the row and the text, and above the error message.
+    private static let stackSpacing: CGFloat = 4
+    private static let horizontalMargin: CGFloat = 6
+    /// Layout margin inside the safe viewport (the system top area is already excluded), and
+    /// room for the circle's shadow.
+    private static let verticalMargin: CGFloat = 0
+    private static let shadowReserve: CGFloat = 4
+
+    @State private var measuredTextHeight: CGFloat = 38
+    @State private var measuredErrorHeight: CGFloat = 0
+
+    private func rowSpacing(viewportWidth: CGFloat) -> CGFloat {
+        viewportWidth >= 180 ? Self.maximumRowSpacing : (viewportWidth >= 165 ? 10 : Self.minimumRowSpacing)
     }
 
-    /// Smallest the circle shrinks to when the card is tall (long titles, accessibility
-    /// sizes). Below this the screen scrolls instead of shrinking the control further.
-    private static let minimumProminentDiameter: CGFloat = 64
-    private static let stackSpacing: CGFloat = 8
-    /// Room for the circle's shadow (radius 6, y 3) and a little breathing space.
-    private static let verticalReserve: CGFloat = 12
-
-    /// Square show artwork beside the title; compact so the card plus circle fit 40mm.
-    private static let artworkSize: CGFloat = 36
-
-    @State private var statusCardHeight: CGFloat = 0
-    @State private var errorMessageHeight: CGFloat = 0
-
-    /// Width-based size, reduced so the card and circle both fit the viewport height on
-    /// small cases (40mm). When the content cannot fit even at the minimum prominent size,
-    /// the circle stops shrinking and the ScrollView takes over.
-    private func diameter(viewport: CGSize, hasError: Bool) -> CGFloat {
-        let widthBased = Self.buttonDiameter(forWidth: viewport.width)
-        if dynamicTypeSize.isAccessibilitySize {
-            return min(widthBased, Self.minimumProminentDiameter)
-        }
-        guard statusCardHeight > 0 else { return widthBased }
-        var used = statusCardHeight + Self.stackSpacing + Self.verticalReserve
-        if hasError { used += errorMessageHeight + Self.stackSpacing }
-        let fitting = viewport.height - used
-        return min(widthBased, max(fitting, Self.minimumProminentDiameter)).rounded(.down)
+    private func sizes(viewport: CGSize, hasError: Bool) -> (side: CGFloat, spacing: CGFloat) {
+        let spacing = rowSpacing(viewportWidth: viewport.width)
+        let widthLimit = (viewport.width - 2 * Self.horizontalMargin - spacing) / 2
+        var fixed = 2 * Self.verticalMargin + Self.shadowReserve + Self.stackSpacing + measuredTextHeight
+        if hasError { fixed += Self.stackSpacing + measuredErrorHeight }
+        let heightLimit = viewport.height - fixed
+        // Never clip horizontally; otherwise fit height down to 64pt, then scroll.
+        var side = min(Self.maximumSide, widthLimit, max(heightLimit, Self.minimumSide)).rounded(.down)
+        side = max(side, min(Self.minimumSide, widthLimit.rounded(.down)))
+        if dynamicTypeSize.isAccessibilitySize { side = min(side, Self.minimumSide) }
+        return (max(side, 40), spacing)
     }
 
     var body: some View {
@@ -65,13 +75,11 @@ struct WatchRadioView: View {
 
         GeometryReader { viewport in
             ScrollView {
+                let layout = sizes(viewport: viewport.size, hasError: presentation.errorMessage != nil)
                 VStack(spacing: Self.stackSpacing) {
-                    statusCard
-                        .onGeometryHeight { statusCardHeight = $0 }
-                    playbackButton(
-                        presentation,
-                        diameter: diameter(viewport: viewport.size, hasError: presentation.errorMessage != nil)
-                    )
+                    statusStack(artworkSize: layout.side, button: {
+                        playbackButton(presentation, diameter: layout.side)
+                    }, rowSpacing: layout.spacing)
 
                     if let message = presentation.errorMessage {
                         Text(message)
@@ -79,20 +87,30 @@ struct WatchRadioView: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .onGeometryHeight { errorMessageHeight = $0 }
+                            .background(WatchHeightReader())
+                            .onPreferenceChange(WatchHeightKey.self) { measuredErrorHeight = $0 }
                             .accessibilityIdentifier("watch-error-message")
                     }
                 }
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Self.horizontalMargin)
+                .padding(.vertical, Self.verticalMargin)
+                .padding(.bottom, Self.shadowReserve)
+                // Centered when it fits; scrolls when it does not.
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .center)
             }
             .scrollIndicators(.hidden)
         }
         // Full-screen backdrop behind the content only; the GeometryReader above keeps its
         // safe-area viewport, so layout, scrolling and hit testing are unchanged.
         .background {
-            WatchStationBackdrop(isPlaying: model.playback == .playing)
-                .ignoresSafeArea()
+            WatchArtworkBackdrop(
+                colors: model.washColors,
+                // Motion only for confirmed playback, an active scene and Reduce Motion off
+                // (luminance-reduced is checked inside). Idle, loading, failed: static.
+                isAnimating: model.playback == .playing && scenePhase == .active && !reduceMotion,
+                animatesChanges: !reduceMotion
+            )
+            .ignoresSafeArea()
         }
         .task {
             model.isSceneActive = scenePhase == .active
@@ -106,37 +124,62 @@ struct WatchRadioView: View {
         }
     }
 
-    private var statusCard: some View {
+    /// Surface-less, centered status stack (no glass card): artwork, title, host, time.
+    private func statusStack<Control: View>(
+        artworkSize: CGFloat,
+        @ViewBuilder button: () -> Control,
+        rowSpacing: CGFloat
+    ) -> some View {
         // Either the verified show's artwork + title, or the official station logo + "KXSF",
         // always as a pair (no labels, no status wording).
         let card = model.card
         let isStation = card == .station
-        return HStack(spacing: 8) {
-            WatchCardArtwork(image: isStation ? nil : model.artworkImage, size: Self.artworkSize)
-                .accessibilityLabel(card.artworkAccessibilityLabel)
-                .accessibilityIdentifier(isStation ? "watch-station-logo" : "watch-show-artwork")
+        return VStack(spacing: Self.stackSpacing) {
+            // Artwork left, play button right, same row and size.
+            HStack(spacing: rowSpacing) {
+                WatchCardArtwork(image: isStation ? nil : model.artworkImage, size: artworkSize)
+                    .accessibilityLabel(card.artworkAccessibilityLabel)
+                    .accessibilityIdentifier(isStation ? "watch-station-logo" : "watch-show-artwork")
+                button()
+            }
+            .frame(maxWidth: .infinity)
+
+            // Title/host share the artwork's left edge: the text block is exactly the centered
+            // row's width (2 * side + spacing), left aligned inside it.
+            let rowWidth = 2 * artworkSize + rowSpacing
 
             // One line at full .headline bold size; scrolls (marquee) only when the measured
             // title is wider than its slot. Reduce Motion and accessibility sizes wrap the full
             // title instead (never scaled) and the screen scrolls vertically if needed.
             let allowsMotion = !reduceMotion && !dynamicTypeSize.isAccessibilitySize
-            WatchMarqueeTitle(text: card.title, allowsMotion: allowsMotion)
-                .foregroundStyle(.white)
-                // Fresh view state (offset, measurements, loop) for every title / text size /
-                // motion mode, so nothing from a previous show is ever retained.
-                .id(WatchMarqueeTitle.Identity(text: card.title, dynamicTypeSize: dynamicTypeSize, allowsMotion: allowsMotion))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(card.accessibilityLabel)
-                .accessibilityIdentifier(isStation ? "watch-station-text" : "watch-show-text")
+            // Host and time exist only for the verified show/artwork pair; the station
+            // fallback shows just "KXSF".
+            let meta = model.show.metadata(for: card)
+            VStack(alignment: .leading, spacing: 1) {
+                WatchMarqueeTitle(text: card.title, allowsMotion: allowsMotion)
+                    .foregroundStyle(.white)
+                    // Fresh view state (offset, measurements, loop) for every title / text size /
+                    // motion mode, so nothing from a previous show is ever retained.
+                    .id(WatchMarqueeTitle.Identity(text: card.title, dynamicTypeSize: dynamicTypeSize, allowsMotion: allowsMotion))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(card.accessibilityLabel)
+                    .accessibilityIdentifier(isStation ? "watch-station-text" : "watch-show-text")
+                if let host = meta.hostName {
+                    WatchMarqueeTitle(text: "with \(host)", allowsMotion: allowsMotion, font: .caption2)
+                        .foregroundStyle(Self.mutedGray)
+                        .id(WatchMarqueeTitle.Identity(text: "with \(host)", dynamicTypeSize: dynamicTypeSize, allowsMotion: allowsMotion))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("with \(host)")
+                        .accessibilityIdentifier("watch-show-host")
+                }
+            }
+            // Same width as the row, so the left edges line up with the artwork's.
+            .frame(width: rowWidth, alignment: .leading)
+            // One-line height is independent of width; wrapped text only runs at the 64pt side.
+            .background(WatchHeightReader())
+            .onPreferenceChange(WatchHeightKey.self) { measuredTextHeight = $0 }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(.white.opacity(0.14), lineWidth: 1)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("watch-status-card")
     }
@@ -155,8 +198,7 @@ struct WatchRadioView: View {
             }
             .font(.system(size: diameter * 0.37, weight: .bold))
             .frame(width: diameter, height: diameter)
-            .background(.ultraThinMaterial, in: Circle())
-            .overlay { Circle().stroke(.white.opacity(0.18), lineWidth: 1) }
+            .modifier(WatchSurface(shape: Circle(), interactive: true, strokeOpacity: 0.18))
             .shadow(color: .black.opacity(0.34), radius: 6, y: 3)
             .contentShape(Circle())
         }
@@ -169,54 +211,131 @@ struct WatchRadioView: View {
     }
 }
 
-/// The iOS `StationBackdrop` (App/Sources/ContentView.swift) adapted to the watch: same
-/// canvas, red and yellow glows, playback-dependent opacities and clear-to-black overlay.
-/// The iPhone version uses fixed points for a ~393×852pt phone; here every size, blur and
-/// offset is that same fraction of the actual full-screen size, so the glows sit in the same
-/// relative positions (red top-left, yellow lower-right) on any watch case.
-private struct WatchStationBackdrop: View {
-    /// True only in the confirmed `.playing` state, as iOS passes `PlaybackState.isPlaying`.
-    let isPlaying: Bool
+private struct WatchHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
 
-    // Same values as KXSFColors in App/Shared/KXSFDesignSystem.swift (not compiled into the watch target).
-    private static let canvas = Color(red: 0.02, green: 0.02, blue: 0.02)
-    private static let signalRed = Color(red: 0.71, green: 0.11, blue: 0.14)
-    private static let signalYellow = Color(red: 0.95, green: 0.77, blue: 0.10)
-
-    /// iPhone reference canvas the iOS point values were tuned on.
-    private static let referenceWidth: CGFloat = 393
-    private static let referenceHeight: CGFloat = 852
-
+/// Reports the height of the view it is the background of.
+private struct WatchHeightReader: View {
     var body: some View {
         GeometryReader { proxy in
-            // Sizes, blur and x offsets scale with width (keeps each glow's softness-to-size
-            // ratio); y offsets scale with height (keeps each glow's vertical position).
-            let x = proxy.size.width / Self.referenceWidth
-            let y = proxy.size.height / Self.referenceHeight
-            let scale = x
+            Color.clear.preference(key: WatchHeightKey.self, value: proxy.size.height.rounded(.up))
+        }
+    }
+}
 
-            ZStack {
-                Self.canvas
-                Circle()
-                    .fill(Self.signalRed.opacity(isPlaying ? 0.22 : 0.14))
-                    .frame(width: 340 * scale, height: 340 * scale)
-                    .blur(radius: 104 * scale)
-                    .offset(x: -120 * x, y: -240 * y)
-                Circle()
-                    .fill(Self.signalYellow.opacity(isPlaying ? 0.12 : 0.07))
-                    .frame(width: 260 * scale, height: 260 * scale)
-                    .blur(radius: 100 * scale)
-                    .offset(x: 150 * x, y: 180 * y)
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.40)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+/// The iOS Listen artwork wash adapted to the watch: neutral dark canvas, up to three colours
+/// taken from the current show's artwork (`WatchRadioModel.washColors`) as soft radial blobs
+/// positioned by `KXSFCore.GradientMotion`, darkened for contrast, and heavier toward the bottom.
+/// With no colours (idle, loading, failed, no artwork) it is plain dark: nothing is invented.
+///
+/// Motion is cheap (blob offsets only, no image work) and runs on a 20 fps timeline only while
+/// `isAnimating` and the display is not luminance-reduced (Always-On); otherwise the wash is a
+/// static phase-0 render with no TimelineView at all.
+private struct WatchArtworkBackdrop: View {
+    let colors: [ArtworkRGB]
+    let isAnimating: Bool
+    let animatesChanges: Bool
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+
+    private static let canvas = Color(red: 0.02, green: 0.02, blue: 0.02)
+
+    /// Same strength as the iPhone `canvasTintOpacity`.
+    private static let canvasTint = 0.32
+
+    private var shouldMove: Bool { isAnimating && !isLuminanceReduced }
+
+    var body: some View {
+        ZStack {
+            Self.canvas
+            GeometryReader { proxy in
+                Group {
+                    if shouldMove {
+                        TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+                            blobs(size: proxy.size, t: timeline.date.timeIntervalSinceReferenceDate)
+                        }
+                    } else {
+                        blobs(size: proxy.size, t: 0)
+                    }
+                }
+                .compositingGroup()
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            .opacity(colors.isEmpty ? 0 : (isLuminanceReduced ? 0.45 : 1))
+            .animation(animatesChanges ? .easeInOut(duration: 1.4) : nil, value: colors)
+            // Keeps the glass card and white text readable over the brightest artwork colours.
+            // (Lightened from 0.3 / 0.5 so the artwork wash and its motion stay visible.)
+            Color.black.opacity(0.18)
+            LinearGradient(colors: [.clear, .black.opacity(0.38)], startPoint: .top, endPoint: .bottom)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func blobs(size: CGSize, t: Double) -> some View {
+        let w = size.width, h = size.height
+        // Same four-field renderer as KXSFArtworkGradientBackground; radius is proportional to
+        // the (smaller) watch screen.
+        let baseRadius = max(w, h) * 0.32
+        let palette = Array(colors.prefix(3))
+        return ZStack {
+            // Full-canvas base tint of the first real artwork colour (as the iPhone
+            // `fillsCanvas` base does), so the screen is never near-black between blobs.
+            if let first = palette.first {
+                Color(red: first.red * Self.canvasTint,
+                      green: first.green * Self.canvasTint,
+                      blue: first.blue * Self.canvasTint)
+            }
+            ForEach(0..<GradientMotion.blobCount, id: \.self) { index in
+                if let style = GradientMotion.style(index: index, paletteCount: palette.count) {
+                    let color = palette[style.colorIndex]
+                    let c = GradientMotion.center(index: index, time: t)
+                    let base = Color(red: color.red * style.tone,
+                                     green: color.green * style.tone,
+                                     blue: color.blue * style.tone)
+                    let radius = baseRadius * style.radiusScale * GradientMotion.swell(index: index, time: t)
+                    Circle()
+                        .fill(RadialGradient(
+                            stops: GradientMotion.falloff.map {
+                                .init(color: base.opacity(style.opacity * $0.alpha), location: $0.location)
+                            },
+                            center: .center, startRadius: 0, endRadius: radius
+                        ))
+                        .frame(width: radius * 2, height: radius * 2)
+                        .position(x: c.x * w, y: c.y * h)
+                }
+            }
+        }
+        .frame(width: w, height: h)
+    }
+}
+
+/// Glass surface for the card and play circle. watchOS 26+: one native tinted glass layer.
+/// Reduce Transparency: solid dark fill + stroke. Older watchOS: the previous ultra-thin
+/// material + hairline stroke.
+private struct WatchSurface<S: Shape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    let strokeOpacity: Double
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content
+                .background(Color.black.opacity(0.82), in: shape)
+                .overlay { shape.stroke(.white.opacity(0.28), lineWidth: 1) }
+        } else if #available(watchOS 26.0, *) {
+            content.glassEffect(
+                interactive ? Glass.regular.tint(.black.opacity(0.28)).interactive()
+                            : Glass.regular.tint(.black.opacity(0.28)),
+                in: shape
+            )
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay { shape.stroke(.white.opacity(strokeOpacity), lineWidth: 1) }
+        }
     }
 }
 
@@ -240,6 +359,8 @@ private struct WatchStationBackdrop: View {
 private struct WatchMarqueeTitle: View {
     let text: String
     let allowsMotion: Bool
+    /// Defaults to the card title's font; the host line passes its own.
+    var font: Font = WatchMarqueeTitle.titleFont
 
     /// Changes whenever the title must start over from a clean state.
     struct Identity: Hashable {
@@ -251,7 +372,7 @@ private struct WatchMarqueeTitle: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
-    private static let font = Font.headline.weight(.bold)
+    fileprivate static let titleFont = Font.headline.weight(.bold)
 
     private var isActive: Bool { scenePhase == .active && !isLuminanceReduced }
 
@@ -280,14 +401,14 @@ private struct WatchMarqueeTitle: View {
             // used, which is always exactly slot-sized.
             ViewThatFits(in: .horizontal) {
                 line.lineLimit(1)
-                WatchMarqueeStrip(text: text, font: Self.font, isActive: isActive)
+                WatchMarqueeStrip(text: text, font: font, isActive: isActive)
             }
             .accessibilityHidden(true)
         }
     }
 
     private var line: some View {
-        Text(verbatim: text).font(Self.font)
+        Text(verbatim: text).font(font)
     }
 }
 
@@ -374,15 +495,3 @@ private struct WatchCardArtwork: View {
     }
 }
 
-private struct HeightPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
-private extension View {
-    /// Reports this view's laid-out height.
-    func onGeometryHeight(_ perform: @escaping (CGFloat) -> Void) -> some View {
-        background(GeometryReader { Color.clear.preference(key: HeightPreferenceKey.self, value: $0.size.height) })
-            .onPreferenceChange(HeightPreferenceKey.self, perform: perform)
-    }
-}

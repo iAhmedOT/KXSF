@@ -96,8 +96,8 @@ public enum WatchComplicationTimeline {
             return .notListed
         }
         // Prefer the marked entry's own time; otherwise the clock match's.
-        let range = schedule.currentShow?.timeRange
-            ?? KXSFUpNext.unambiguousCurrentOccurrence(in: schedule, at: now)?.show.timeRange
+        let range = schedule.markedShow(at: now)?.displayTimeRange
+            ?? KXSFUpNext.unambiguousCurrentOccurrence(in: schedule, at: now)?.show.displayTimeRange
         return .onAir(name: name, timeRange: range)
     }
 
@@ -105,7 +105,7 @@ public enum WatchComplicationTimeline {
         guard let occurrence = KXSFUpNext.unambiguousCurrentOccurrence(in: schedule, at: date),
               !occurrence.show.name.isEmpty
         else { return .notListed }
-        return .onAir(name: occurrence.show.name, timeRange: occurrence.show.timeRange)
+        return .onAir(name: occurrence.show.name, timeRange: occurrence.show.displayTimeRange)
     }
 }
 

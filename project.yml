@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "2.2"
+    MARKETING_VERSION: "2.3"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: Y7PURZ5849
@@ -22,7 +22,7 @@ targets:
       - path: App/Mac
         excludes: [Info.plist]
       - path: App/Sources/LiveShowStore.swift
-      - path: App/Assets.xcassets
+      - path: App/Icons/Mac/Assets.xcassets
     info:
       path: App/Mac/Info.plist
       properties:

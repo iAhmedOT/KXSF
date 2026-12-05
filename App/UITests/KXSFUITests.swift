@@ -249,19 +249,22 @@ final class KXSFUITests: XCTestCase {
         let app = launchApp()
         defer { app.terminate() }
 
-        if !isPad { app.buttons["tab-shows"].tap() }
-        let card = app.descendants(matching: .any)["on-air-now-card"]
+        // Source of truth: the unified Listen card (ListenView) is the only current-show card on
+        // iPhone and iPad ("on-air-now-card" is the standalone Shows-page row, only built when no
+        // player exists). Without playback it is labelled "Current show: <name>, ...".
+        let card = app.descendants(matching: .any)["now-playing-card"]
         guard card.waitForExistence(timeout: 12) else {
-            // Network-dependent feed: without schedule data the app must say so and stay playable.
-            let fallback = app.descendants(matching: .any)["station-identity-card"].exists
-                || app.staticTexts["Official schedule unavailable"].exists
-                || app.staticTexts["Loading the schedule"].exists
-            XCTAssertTrue(fallback, "No current-show card and no truthful fallback")
-            if isPad { XCTAssertTrue(app.buttons["playback-control"].isHittable) }
+            // Network-dependent feed: with no current show Listen renders `playback-status` in
+            // place of the card. Require that exact state, no show card of any kind, and a
+            // playable control; anything else is a real failure.
+            XCTAssertTrue(app.descendants(matching: .any)["playback-status"].exists,
+                          "No current-show card and no playback-status fallback")
+            XCTAssertFalse(app.descendants(matching: .any)["on-air-now-card"].exists)
+            XCTAssertTrue(app.buttons["playback-control"].isHittable)
             return
         }
-        XCTAssertTrue(card.label.localizedCaseInsensitiveContains("On air now"), "Card label: \(card.label)")
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "on-air-now-card").count, 1,
+        XCTAssertTrue(card.label.hasPrefix("Current show: "), "Card label: \(card.label)")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "now-playing-card").count, 1,
                        "Exactly one current-show card expected")
         XCTAssertNotNil(
             card.label.range(
@@ -308,10 +311,11 @@ final class KXSFUITests: XCTestCase {
             XCTAssertEqual(playbackControl.label, "Play KXSF live stream")
             XCTAssertEqual(playbackControl.value as? String, "Stopped")
         } else {
-            let ready = app.staticTexts["Listen Now"]
-            XCTAssertTrue(ready.waitForExistence(timeout: 2))
+            // Phone Listen has no idle heading or control value (ListenView sets only the label):
+            // the stopped state is the control's "Play KXSF live stream" label, stable for 2s.
+            XCTAssertTrue(waitForPlayLabel("Play KXSF live stream", on: playbackControl, timeout: 5))
             Thread.sleep(forTimeInterval: 2)
-            XCTAssertTrue(ready.exists)
+            XCTAssertTrue(playbackControl.exists)
             XCTAssertEqual(playbackControl.label, "Play KXSF live stream")
         }
     }
@@ -755,8 +759,15 @@ final class KXSFUITests: XCTestCase {
             XCTFail("No usable scroll view frame: \(scroll)")
             return nil
         }
-        return (scroll.minY, capsule.minY)
+        // Text under the status bar / Dynamic Island is not readable, so the band starts below it.
+        let window = app.windows.firstMatch.frame
+        return (max(scroll.minY, window.minY + statusBarInset), capsule.minY)
     }
+
+    /// Drag touches never start/end within this distance of the top edge (Notification Center zone).
+    private let systemGestureInset: CGFloat = 110
+    /// Conservative status bar + Dynamic Island height; content above it is not readable.
+    private let statusBarInset: CGFloat = 60
 
     private func isUsable(_ r: CGRect) -> Bool {
         !r.isNull && !r.isInfinite && !r.isEmpty && r.minX.isFinite && r.minY.isFinite
@@ -795,9 +806,19 @@ final class KXSFUITests: XCTestCase {
     @MainActor
     private func scrollContent(_ app: XCUIApplication, by dy: CGFloat) {
         guard let band = visibleBand(app) else { return }
-        let x = app.windows.firstMatch.frame.maxX - 10  // gutter beside the 20pt content inset
-        let low = band.bottom - 24                       // always above the capsule
-        let high = band.top + 40
+        let window = app.windows.firstMatch.frame
+        // Gutter beside the 20pt content inset, but well clear of the screen edge (edge gestures).
+        let x = window.maxX - 20
+        // The scroll view extends under the status bar, so `band.top` can be y == 0. Dragging
+        // from there pulls down Notification Center / Control Center. Keep every touch point
+        // inside the window by `systemGestureInset` from the top edge, and above the capsule
+        // (which itself sits above the home-indicator swipe zone) at the bottom.
+        let low = band.bottom - 24
+        let high = max(band.top, window.minY) + systemGestureInset
+        guard low - high >= 24 else {
+            XCTFail("No safe vertical drag range: high \(high) low \(low) band \(band) window \(window)")
+            return
+        }
         let distance = min(max(abs(dy), 24), low - high)
         let start: CGFloat = dy > 0 ? low : high
         let end: CGFloat = dy > 0 ? low - distance : high + distance
@@ -859,7 +880,10 @@ final class KXSFUITests: XCTestCase {
         for part in [fixtureTitle, fixtureHost, fixtureTime] {
             XCTAssertTrue(card.label.contains(part), "Card label lost '\(part)': \(card.label)")
         }
-        XCTAssertTrue(card.label.hasPrefix("Now playing:"))
+        // The label says "Now playing:" only once playback is confirmed (ListenView
+        // showAccessibilityLabel); this test never starts playback, so "Current show:" is the truth.
+        XCTAssertTrue(card.label.hasPrefix("Current show: "), "Unexpected card label: \(card.label)")
+        XCTAssertFalse(card.label.hasPrefix("Now playing:"), "Not playing, yet card claims playback: \(card.label)")
 
         let window = app.windows.firstMatch.frame
         if let minimumGrowth {
@@ -923,7 +947,24 @@ final class KXSFUITests: XCTestCase {
 
         // Play circle: full 108pt, inside the window, hittable and clear of the capsule.
         XCTAssertTrue(bring(app, .fully) { play.frame }, "\(name): play never fully above the capsule. play \(play.frame) capsule \(capsuleBefore)")
-        XCTAssertTrue(play.isHittable, "Play not hittable at \(play.frame)")
+        // Diagnostics first so a hittability failure carries evidence: every element whose frame
+        // contains the play centre, plus the full hierarchy.
+        let hittable = play.isHittable
+        let centre = CGPoint(x: play.frame.midX, y: play.frame.midY)
+        let coveringElements = app.descendants(matching: .any).allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.contains(centre) }
+            .map { "\($0.elementType.rawValue) id='\($0.identifier)' label='\($0.label)' frame=\($0.frame) hittable=\($0.isHittable)" }
+        let diagnostics = XCTAttachment(string: """
+            \(name) play frame \(play.frame) centre \(centre) isHittable \(hittable)
+            Elements containing centre:
+            \(coveringElements.joined(separator: "\n"))
+
+            \(app.debugDescription)
+            """)
+        diagnostics.name = "\(name) play hit diagnostics"
+        diagnostics.lifetime = .keepAlways
+        add(diagnostics)
+        XCTAssertTrue(hittable, "Play not hittable at \(play.frame). Elements at centre: \(coveringElements)")
         let playFrame = play.frame
         XCTAssertTrue(window.contains(playFrame), "Play \(playFrame) outside window \(window)")
         XCTAssertGreaterThanOrEqual(playFrame.width, 100)
@@ -932,6 +973,23 @@ final class KXSFUITests: XCTestCase {
                                  "Play \(playFrame) overlaps capsule \(capsuleBefore)")
         XCTAssertLessThanOrEqual(playFrame.maxY, app.buttons["tab-listen"].frame.minY - 1)
         attachScreenshot(named: "\(name) play")
+
+        // Real event reachability: a physical-style tap at the button centre (not the element's
+        // own hit-point logic) must change player state. Idle -> loading ("Cancel connection") or
+        // playing ("Pause"); either proves the touch reached the Button. Then tap again to stop.
+        let idleLabel = "Play KXSF live stream"
+        XCTAssertEqual(play.label, idleLabel, "Expected idle before tap")
+        let target = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: playFrame.midX, dy: playFrame.midY))
+        target.tap()
+        let leftIdle = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@", idleLabel), object: play)
+        XCTAssertEqual(XCTWaiter.wait(for: [leftIdle], timeout: 20), .completed,
+                       "Coordinate tap at \(centre) did not change playback state; label '\(play.label)'")
+        attachScreenshot(named: "\(name) after play tap")
+        if play.label == "Cancel connection to KXSF" || play.label == "Pause KXSF live stream" {
+            target.tap()  // restore idle so no stream keeps running
+        }
     }
 
     @MainActor
@@ -952,36 +1010,20 @@ final class KXSFUITests: XCTestCase {
         assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: 148 + 36, name: "AX5 portrait")
     }
 
-    @MainActor
-    func test_iphone_long_live_show_at_max_accessibility_size_in_landscape() throws {
-        try XCTSkipIf(isPad, "iPhone Listen layout")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let app = launchLongShow(contentSize: ax5)
-        defer {
-            app.terminate()
-            XCUIDevice.shared.orientation = .portrait
-        }
-        waitForRotation(landscape: true, app)
-        assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: 148 + 36, name: "AX5 landscape")
-    }
+    // iPhone is portrait-only (Info.plist UISupportedInterfaceOrientations~iphone), so there are
+    // no iPhone landscape cases; iPad rotation is covered by the iPad tests above.
 
     @MainActor
-    func test_iphone_long_live_show_at_default_size_keeps_the_fixed_card_and_play_clearance() throws {
+    func test_iphone_long_live_show_at_default_size_keeps_card_readable_and_play_clearance() throws {
         try XCTSkipIf(isPad, "iPhone Listen layout")
-        for landscape in [false, true] {
-            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
-            let app = launchLongShow(contentSize: nil)
-            waitForRotation(landscape: landscape, app)
-            // Default-size aesthetic is unchanged: the card keeps its fixed 104pt + padding height.
-            let outer = element(app, "playback-status-card")
-            XCTAssertTrue(outer.waitForExistence(timeout: 10))
-            XCTAssertEqual(outer.frame.height, 104 + 36, accuracy: 1)
-            assertLongShowCardIsReadableAndPlayClear(
-                app, minimumGrowth: nil, name: landscape ? "Default landscape" : "Default portrait"
-            )
-            app.terminate()
-        }
         XCUIDevice.shared.orientation = .portrait
+        let app = launchLongShow(contentSize: nil)
+        defer { app.terminate() }
+        // The compact phone card is the stacked layout that hugs its content (artwork, title,
+        // host, time), not the old fixed 104pt + padding card, so no fixed height is asserted.
+        // The helper still requires the card to contain its content, each text part to be
+        // reachable, and the play circle to clear the capsule.
+        assertLongShowCardIsReadableAndPlayClear(app, minimumGrowth: nil, name: "Default portrait")
     }
 
     @MainActor

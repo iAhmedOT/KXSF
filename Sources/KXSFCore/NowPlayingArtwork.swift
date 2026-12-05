@@ -30,14 +30,14 @@ public final class NowPlayingArtworkResolver<Artwork> {
     }
 
     /// The revision the current show would use, whether or not it is cached yet.
-    public static func expectedRevision(schedule: KXSFSchedule) -> String? {
-        guard let revision = schedule.currentShow?.artworkURL?.absoluteString, !revision.isEmpty else { return nil }
+    public static func expectedRevision(schedule: KXSFSchedule, now: Date = Date()) -> String? {
+        guard let revision = schedule.markedShow(at: now)?.artworkURL?.absoluteString, !revision.isEmpty else { return nil }
         return revision
     }
 
-    public func choice(state: PlaybackState, schedule: KXSFSchedule) -> NowPlayingArtworkChoice<Artwork> {
+    public func choice(state: PlaybackState, schedule: KXSFSchedule, now: Date = Date()) -> NowPlayingArtworkChoice<Artwork> {
         if case .idle = state { return .none }
-        guard let revision = Self.expectedRevision(schedule: schedule) else {
+        guard let revision = Self.expectedRevision(schedule: schedule, now: now) else {
             built = nil
             return .fallback
         }
@@ -59,8 +59,8 @@ public final class NowPlayingArtworkResolver<Artwork> {
 
     /// Whether an artwork cache load for `revision` that just finished matters for what is on
     /// air right now. False for a prior show's late completion and whenever idle.
-    public func isRelevant(loadedRevision: String, state: PlaybackState, schedule: KXSFSchedule) -> Bool {
+    public func isRelevant(loadedRevision: String, state: PlaybackState, schedule: KXSFSchedule, now: Date = Date()) -> Bool {
         if case .idle = state { return false }
-        return Self.expectedRevision(schedule: schedule) == loadedRevision
+        return Self.expectedRevision(schedule: schedule, now: now) == loadedRevision
     }
 }

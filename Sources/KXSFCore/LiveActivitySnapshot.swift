@@ -63,7 +63,7 @@ public final class LiveActivitySnapshotSource {
             sequence: lastSequence,
             showTitle: show?.name ?? LiveActivitySnapshot.fallbackTitle,
             hostName: (hostName?.isEmpty ?? true) ? nil : hostName,
-            timeRange: show?.timeRange,
+            timeRange: show?.displayTimeRange,
             artworkRevision: cachedRevision,
             isPlaying: isPlaying
         )
