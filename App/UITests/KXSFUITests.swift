@@ -578,6 +578,35 @@ final class KXSFUITests: XCTestCase {
         }
     }
 
+    // MARK: iPad/Duo wide-shell KXSF Rewind card (debug fixtures `-KXSFUITestRewind[Outage]`)
+
+    @MainActor
+    func test_ipad_listen_card_shows_rewind_identity_when_forced_eligible() throws {
+        try XCTSkipUnless(isPad, "iPad/Duo wide shell")
+        let app = launchApp(arguments: ["-KXSFUITestRewind"])
+        defer { app.terminate() }
+
+        let card = element(app, "station-identity-card")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertEqual(card.label, "KXSF Rewind, Prerecorded shows previously aired on KXSF 102.5")
+        XCTAssertFalse(element(app, "on-air-now-card").exists, "Fixture must suppress any real show")
+        XCTAssertTrue(app.buttons["playback-control"].exists, "Playback control must stay on the card")
+    }
+
+    @MainActor
+    func test_ipad_listen_card_outage_is_not_mislabelled_as_rewind() throws {
+        try XCTSkipUnless(isPad, "iPad/Duo wide shell")
+        let app = launchApp(arguments: ["-KXSFUITestRewind", "-KXSFUITestRewindOutage"])
+        defer { app.terminate() }
+
+        let card = element(app, "station-identity-card")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertEqual(card.label, "KXSF 102.5 FM, San Francisco Community Radio")
+        XCTAssertFalse(app.staticTexts["KXSF Rewind"].exists)
+        XCTAssertFalse(app.staticTexts["Prerecorded shows previously aired on KXSF 102.5"].exists)
+        XCTAssertTrue(app.buttons["playback-control"].exists)
+    }
+
     @MainActor
     func test_ipad_controls_are_hittable_and_do_not_overlap() throws {
         try XCTSkipUnless(isPad, "iPad hit testing")

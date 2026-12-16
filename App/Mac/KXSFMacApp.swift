@@ -166,11 +166,28 @@ struct MacMainView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The one current-show palette for the window; sampled only when the artwork URL changes.
     @StateObject private var washPalette = ArtworkPaletteModel(fetch: MacArtworkSampler.palette)
+    @State private var logoPalette: [ArtworkRGB] = []
 
     /// Wash drifts only on Listen with confirmed playback, an active window, Reduce Motion off.
     private var washMotionAllowed: Bool {
         (destination ?? .listen) == .listen && player.state.isPlaying
             && scenePhase == .active && !reduceMotion
+    }
+
+    /// Same semantics as iPad: a known show keeps its artwork palette; the station-logo palette
+    /// is used only for the Rewind gap and drops out when a show or any non-Rewind state returns.
+    private var washColors: [ArtworkRGB] {
+        #if DEBUG
+        if MacRewindUITestFixture.isActive {
+            return KXSFRewindPolicy.washColors(
+                currentShow: nil, showPalette: [],
+                isRewind: MacRewindUITestFixture.isRewind && !MacRewindUITestFixture.isOutage,
+                logoPalette: logoPalette)
+        }
+        #endif
+        return KXSFRewindPolicy.washColors(
+            currentShow: store.currentShow, showPalette: washPalette.colors,
+            isRewind: store.isRewindGap, logoPalette: logoPalette)
     }
 
     init(delegate: MacAppDelegate) {
@@ -190,7 +207,7 @@ struct MacMainView: View {
         } detail: {
             ZStack {
                 MacArtworkWash(
-                    colors: washPalette.colors,
+                    colors: washColors,
                     isAnimating: washMotionAllowed,
                     animatesChanges: !reduceMotion
                 )
@@ -216,6 +233,10 @@ struct MacMainView: View {
         .task {
             delegate.openMainWindowAction = { openWindow(id: MacWindowID.main) }
             await store.refresh()
+        }
+        .task {
+            guard logoPalette.isEmpty else { return }
+            logoPalette = await MacLogoSampler.palette()
         }
         // Sampling happens only when the current show's artwork URL changes (never per frame).
         .task(id: store.currentShow?.artworkURL) {
@@ -409,6 +430,45 @@ private enum MacArtworkSampler {
         return ArtworkPalette.extract(rgba: pixels, width: width, height: height)
     }
 }
+
+/// Palette of the bundled `KXSFLogo` asset (Rewind wash only). Mac twin of the iOS
+/// `KXSFArtworkPaletteSampler.logoPalette`: same 32px downsample and `ArtworkPalette.extract`;
+/// no network, no synthetic colours. Unreadable asset yields `[]` (dark fallback).
+private enum MacLogoSampler {
+    nonisolated static func palette() async -> [ArtworkRGB] {
+        await Task.detached(priority: .utility) { () -> [ArtworkRGB] in
+            guard let nsImage = NSImage(named: "KXSFLogo"),
+                  let image = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  image.width > 0, image.height > 0 else { return [] }
+            let scale = 32.0 / Double(max(image.width, image.height))
+            let width = max(1, Int((Double(image.width) * scale).rounded()))
+            let height = max(1, Int((Double(image.height) * scale).rounded()))
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return false }
+                context.interpolationQuality = .medium
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard drawn else { return [] }
+            return ArtworkPalette.extract(rgba: pixels, width: width, height: height)
+        }.value
+    }
+}
+
+#if DEBUG
+/// Debug-only Mac twin of `KXSFRewindUITestFixture` (the Mac target does not compile
+/// `ListenView.swift`). Same flags; only chooses presentation. Compiled out of Release.
+enum MacRewindUITestFixture {
+    static var isRewind: Bool { ProcessInfo.processInfo.arguments.contains("-KXSFUITestRewind") }
+    static var isOutage: Bool { ProcessInfo.processInfo.arguments.contains("-KXSFUITestRewindOutage") }
+    static var isActive: Bool { isRewind || isOutage }
+}
+#endif
 
 /// Artwork-colour wash behind every window page. `isAnimating` is true only for Listen while
 /// playback is confirmed, the window is active and Reduce Motion is off; otherwise a static
@@ -619,9 +679,23 @@ private struct MacListenCard: View {
         .accessibilityIdentifier("playback-status-card")
     }
 
+    private var currentShow: KXSFShow? {
+        #if DEBUG
+        if MacRewindUITestFixture.isActive { return nil }
+        #endif
+        return store.currentShow
+    }
+
+    private var showsRewind: Bool {
+        #if DEBUG
+        if MacRewindUITestFixture.isActive { return MacRewindUITestFixture.isRewind && !MacRewindUITestFixture.isOutage }
+        #endif
+        return store.isRewindGap && store.currentShow == nil
+    }
+
     @ViewBuilder
     private var identity: some View {
-        if let show = store.currentShow {
+        if let show = currentShow {
             Link(destination: show.detailURL) {
                 HStack(spacing: 14) {
                     MacArtwork(url: show.artworkURL, size: 84)
@@ -646,6 +720,24 @@ private struct MacListenCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.displayTimeRange)")
             .accessibilityIdentifier("on-air-now-card")
+        } else if showsRewind {
+            HStack(spacing: 14) {
+                Image("KXSFLogo").resizable().scaledToFit().frame(width: 84, height: 84)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("KXSF Rewind")
+                        .font(.title3.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Prerecorded shows previously aired on KXSF 102.5")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("KXSF Rewind, Prerecorded shows previously aired on KXSF 102.5")
+            .accessibilityIdentifier("station-identity-card")
         } else {
             HStack(spacing: 14) {
                 Image("KXSFLogo").resizable().scaledToFit().frame(width: 84, height: 84)

@@ -583,9 +583,27 @@ private struct UnifiedListenCard: View {
         }
     }
 
+    /// Rewind only for a proven gap (store decides); a known show always wins. DEBUG fixtures
+    /// force eligible/outage deterministically and suppress any real show (compiled out of Release).
+    private var currentShow: KXSFShow? {
+        #if DEBUG
+        if KXSFRewindUITestFixture.isActive { return nil }
+        #endif
+        return liveShow.currentShow
+    }
+
+    private var showsRewind: Bool {
+        #if DEBUG
+        if KXSFRewindUITestFixture.isActive {
+            return KXSFRewindUITestFixture.isRewind && !KXSFRewindUITestFixture.isOutage
+        }
+        #endif
+        return liveShow.isRewindGap && liveShow.currentShow == nil
+    }
+
     @ViewBuilder
     private var identity: some View {
-        if let show = liveShow.currentShow {
+        if let show = currentShow {
             Link(destination: show.detailURL) {
                 HStack(spacing: 14) {
                     ShowArtwork(show: show, size: 84)
@@ -616,6 +634,28 @@ private struct UnifiedListenCard: View {
             }
             .accessibilityLabel("On air now, \(show.name), \(show.hostName.map { "with \($0), " } ?? "")\(show.displayTimeRange)")
             .accessibilityIdentifier("on-air-now-card")
+        } else if showsRewind {
+            HStack(spacing: 14) {
+                Image("KXSFLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 84, height: 84)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("KXSF Rewind")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Prerecorded shows previously aired on KXSF 102.5")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("KXSF Rewind, Prerecorded shows previously aired on KXSF 102.5")
+            .accessibilityIdentifier("station-identity-card")
         } else {
             HStack(spacing: 14) {
                 Image("KXSFLogo")
